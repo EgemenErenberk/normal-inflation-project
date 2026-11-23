@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import type { CoicopCode, ProductPrice } from '@/types'
-import { useCities, usePrices, useProductHistory, useRetailers } from '@/hooks/useInflationData'
+import { usePrices, useProductHistory, useRetailers } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
 import { COICOP_CATEGORIES } from '@/mocks/categories'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
@@ -15,13 +15,12 @@ import { SortableHeader, tableHeadClass, tableRowClass } from '@/components/ui/T
 import { PriceHistoryChart } from '@/components/charts/PriceHistoryChart'
 import { DemoNotice, PageIntro } from '@/components/layout/PageIntro'
 
-type SortKey = 'productId' | 'coicopCode' | 'retailerName' | 'city' | 'date' | 'price' | 'change'
+type SortKey = 'productId' | 'coicopCode' | 'retailerName' | 'date' | 'price' | 'change'
 
 const ACCESSORS: Record<SortKey, (p: ProductPrice) => string | number | null> = {
   productId: (p) => p.productId,
   coicopCode: (p) => p.coicopCode,
   retailerName: (p) => p.retailerName,
-  city: (p) => p.city,
   date: (p) => p.date,
   price: (p) => p.price,
   change: (p) => p.change,
@@ -44,7 +43,7 @@ function ProductHistoryPanel({ productId, onClose }: { productId: string; onClos
         }
         description={
           data
-            ? [data.displayName, data.coicopCode, data.retailerName, data.city ?? 'Ulusal', data.unit].filter(Boolean).join(' · ')
+            ? [data.displayName, data.coicopCode, data.retailerName, data.unit].filter(Boolean).join(' · ')
             : 'Yükleniyor…'
         }
         actions={
@@ -102,12 +101,10 @@ export function PricesPage() {
   const filters = {
     retailerId: params.get('magaza') ?? undefined,
     categoryCode: (params.get('kategori') as CoicopCode | null) ?? undefined,
-    city: params.get('sehir') ?? undefined,
     search: params.get('q') ?? undefined,
   }
 
   const { data: retailers } = useRetailers()
-  const { data: cities } = useCities()
   const { data, error, isLoading, isValidating, mutate } = usePrices(filters)
   const { sorted, sort, toggle } = useSortable<ProductPrice, SortKey>(data, ACCESSORS, { key: 'change', direction: 'desc' })
 
@@ -117,7 +114,7 @@ export function PricesPage() {
 
   useEffect(() => {
     setPage(0)
-  }, [filters.retailerId, filters.categoryCode, filters.city, filters.search, sort.key, sort.direction])
+  }, [filters.retailerId, filters.categoryCode, filters.search, sort.key, sort.direction])
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -134,7 +131,7 @@ export function PricesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput])
 
-  const hasFilters = Boolean(filters.retailerId || filters.categoryCode || filters.city || filters.search)
+  const hasFilters = Boolean(filters.retailerId || filters.categoryCode || filters.search)
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
   const visible = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
 
@@ -147,7 +144,7 @@ export function PricesPage() {
       <DemoNotice />
 
       <Card>
-        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto] lg:items-end sm:p-5">
+        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto] lg:items-end sm:p-5">
           <div className="flex min-w-0 flex-col gap-1 sm:col-span-2 lg:col-span-1">
             <label htmlFor="price-search" className="text-[11px] font-medium uppercase tracking-wide text-subtle">
               Ara
@@ -177,13 +174,6 @@ export function PricesPage() {
             onChange={(e) => updateParam('kategori', e.target.value)}
             placeholder="Tüm kategoriler"
             options={COICOP_CATEGORIES.map((c) => ({ value: c.code, label: `${c.code} · ${c.shortName}` }))}
-          />
-          <Select
-            label="Şehir"
-            value={filters.city ?? ''}
-            onChange={(e) => updateParam('sehir', e.target.value)}
-            placeholder="Tüm şehirler"
-            options={(cities ?? []).map((c) => ({ value: c, label: c }))}
           />
           <button
             type="button"
@@ -216,14 +206,13 @@ export function PricesPage() {
           <ErrorState error={error} onRetry={() => mutate()} />
         ) : (
           <div className="overflow-x-auto border-t border-border">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[780px] text-sm">
               <caption className="sr-only">Ürün fiyat gözlemleri</caption>
               <thead className={tableHeadClass}>
                 <tr>
                   <SortableHeader sortKey="productId" sort={sort} onSort={toggle}>Ürün ID</SortableHeader>
                   <SortableHeader sortKey="coicopCode" sort={sort} onSort={toggle}>COICOP</SortableHeader>
                   <SortableHeader sortKey="retailerName" sort={sort} onSort={toggle}>Mağaza</SortableHeader>
-                  <SortableHeader sortKey="city" sort={sort} onSort={toggle}>Şehir</SortableHeader>
                   <SortableHeader sortKey="date" sort={sort} onSort={toggle}>Tarih</SortableHeader>
                   <SortableHeader sortKey="price" sort={sort} onSort={toggle} align="right">Fiyat</SortableHeader>
                   <SortableHeader sortKey="change" sort={sort} onSort={toggle} align="right">Değişim</SortableHeader>
@@ -233,14 +222,14 @@ export function PricesPage() {
                 {isLoading && !data ? (
                   Array.from({ length: 8 }, (_, i) => (
                     <tr key={i} className={tableRowClass}>
-                      <td colSpan={7} className="px-4 py-3">
+                      <td colSpan={6} className="px-4 py-3">
                         <Skeleton className="h-5" />
                       </td>
                     </tr>
                   ))
                 ) : visible.length === 0 ? (
                   <tr>
-                    <td colSpan={7}>
+                    <td colSpan={6}>
                       <EmptyState
                         title="Eşleşen ürün bulunamadı"
                         description="Arama terimini veya filtreleri değiştirmeyi deneyin."
@@ -272,7 +261,6 @@ export function PricesPage() {
                         </td>
                         <td className="num px-4 py-2.5 text-xs text-muted">{p.coicopCode}</td>
                         <td className="px-4 py-2.5 text-ink">{p.retailerName}</td>
-                        <td className="px-4 py-2.5 text-muted">{p.city ?? <span className="text-subtle">Ulusal</span>}</td>
                         <td className="num px-4 py-2.5 text-xs text-muted">{formatDate(p.date)}</td>
                         <td className="num px-4 py-2.5 text-right font-medium text-navy">
                           {formatCurrency(p.price)}
