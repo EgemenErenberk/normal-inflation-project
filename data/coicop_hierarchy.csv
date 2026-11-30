@@ -1,0 +1,753 @@
+code,level,name_tr,name_en,parent_code,weight_code,coicop_version
+01,2,Gıda ve alkolsüz içecekler,Food and non-alcoholic beverages,,01,2018
+011,3,Gıda,Food,01,011,2018
+0111,4,Tahıllar ve tahıl ürünleri,Cereals and cereal products,011,0111,2018
+01111,5,Tahıllar,Cereals,0111,01111,2018
+0111121,7,Pirinç,Rice,01111,01111,2018
+0111192,7,Bulgur,Bulgur (cracked wheat),01111,01111,2018
+01112,5,Tahıl unları,Flour of cereals,0111,01112,2018
+0111211,7,Buğday unu,Wheat flour,01112,01112,2018
+01113,5,Ekmek ve unlu mamuller,Bread and bakery products,0111,01113,2018
+0111311,7,Ekmek,Bread,01113,01113,2018
+0111392,7,Diğer pastane ürünleri,Other bakery and patisserie products,01113,01113,2018
+0111393,7,Bisküvi,Biscuits,01113,01113,2018
+0111394,7,Kraker,Crackers,01113,01113,2018
+0111396,7,Gofret,Wafer,01113,01113,2018
+0111398,7,Baklava,Baklava,01113,01113,2018
+0111399,7,"Simit, poğaça vb. (fırın, market vb. yerlerde satılan)","Simit, poğaça etc. (offered in bakeries, supermarkets, etc.)",01113,01113,2018
+01114,5,Kahvaltılık tahıl ürünleri,Breakfast cereals,0111,01114,2018
+0111401,7,Kahvaltılık tahıl gevreği,Breakfast cereal,01114,01114,2018
+01115,5,"Makarna, erişte, kuskus ve benzeri makarna ürünleri","Macaroni, noodles, couscous and similar pasta products",0111,01115,2018
+0111501,7,Makarna,Pasta (dried),01115,01115,2018
+0111502,7,Şehriye,Vermicelli and soup pasta,01115,01115,2018
+0112,4,"Canlı hayvanlar, kesilen kara hayvanlarının etleri ve diğer kısımları","Live animals, and meat and other parts of slaughtered land animals",011,0112,2018
+01122,5,"Et, taze, soğutulmuş veya dondurulmuş","Meat, fresh, chilled or frozen",0112,01122,2018
+0112214,7,Dana eti,Beef (veal) meat,01122,01122,2018
+0112230,7,Kuzu eti,Lamb meat,01122,01122,2018
+0112246,7,Tavuk eti,Chicken meat,01122,01122,2018
+01123,5,"Et, kurutulmuş, tuzlanmış, salamura edilmiş veya tütsülenmiş","Meat, dried, salted, in brine or smoked",0112,01123,2018
+0112311,7,"Sucuk (kangal, dana etinden)",Fermented sausage (sucuk),01123,01123,2018
+0112312,7,Dana salam,Beef salami,01123,01123,2018
+0112392,7,Beyaz et salam,Poultry salami,01123,01123,2018
+01124,5,"Kesilmiş hayvanların sakatat ve diğer parçaları (taze, soğutulmuş veya dondurulmuş, kurutulmuş, tuzlanmış, salamura edilmiş veya tütsülenmiş)","Offal, blood and other parts of slaughtered animals, fresh, chilled or frozen, dried, salted, in brine or smoked",0112,01124,2018
+0112401,7,Sakatat,Offal (organ meats),01124,01124,2018
+01125,5,"Kesilmiş hayvanların et, sakatat ve diğer parçalarından yemeye hazır hale getirilmiş ürünler","Preparations of meat, offal, blood and other parts of slaughtered animals",0112,01125,2018
+0112511,7,Sosis,Sausage,01125,01125,2018
+0112590,7,Hazır tavuk yemekleri,Prepared poultry dishes,01125,01125,2018
+0112593,7,Hazır et yemekleri,Prepared meat dishes,01125,01125,2018
+0113,4,Balıklar ve diğer su ürünleri,Fish and other seafood,011,0113,2018
+01131,5,"Balıklar, canlı, taze, soğutulmuş veya dondurulmuş","Fish, live, fresh, chilled or frozen",0113,01131,2018
+0113121,7,Somon balığı (ithal),Salmon (imported),01131,01131,2018
+0113151,7,Palamut balığı (yerli),Bonito (domestic),01131,01131,2018
+0113191,7,Diğer balıklar,Other fishes,01131,01131,2018
+01133,5,Konserve edilmiş veya işlenmiş balık ürünleri,Fish preparations,0113,01133,2018
+0113315,7,Konserve balık,Canned fish,01133,01133,2018
+0114,4,"Süt, diğer süt ürünleri ve yumurtalar","Milk, other dairy products and eggs",011,0114,2018
+01141,5,Çiğ ve tam yağlı süt,Raw and whole milk,0114,01141,2018
+0114111,7,Tam yağlı süt (günlük ve uzun ömürlü),Whole milk (fresh and uht),01141,01141,2018
+01142,5,Yağı alınmış süt,Skimmed milk,0114,01142,2018
+0114201,7,Yarım yağlı süt (uzun ömürlü),Semi-skimmed milk (uht),01142,01142,2018
+01143,5,Diğer sütler ve krema,Other milk and cream,0114,01143,2018
+0114331,7,"Krema, kaymak ve benzeri süt ürünleri","Cream, clotted cream and similar dairy products",01143,01143,2018
+01145,5,Peynir,Cheese,0114,01145,2018
+0114501,7,Beyaz peynir,White brined cheese (feta-type),01145,01145,2018
+0114502,7,Kaşar peyniri,Kashar cheese (semi-hard yellow),01145,01145,2018
+0114503,7,Tulum peyniri,Tulum cheese,01145,01145,2018
+0114504,7,Sürülebilir peynirler,Spreadable cheeses,01145,01145,2018
+0114505,7,Yöresel peynirler,Local cheeses,01145,01145,2018
+01146,5,Yoğurt ve benzeri ürünler,Yoghurt and similar products,0114,01146,2018
+0114601,7,Yoğurt,Yoghurt,01146,01146,2018
+0114605,7,Ayran,Ayran (yoghurt-based drink),01146,01146,2018
+01147,5,Süt bazlı tatlı ve içecekler,Milk-based dessert and beverages,0114,01147,2018
+0114701,7,Hazır sütlü tatlılar,Ready-to-eat milk desserts,01147,01147,2018
+0114703,7,Aromalı sütler,Flavoured milk drinks,01147,01147,2018
+01148,5,Yumurtalar,Eggs,0114,01148,2018
+0114811,7,Yumurta,Eggs,01148,01148,2018
+0115,4,Sıvı ve katı yağlar,Oils and fats,011,0115,2018
+01151,5,Bitkisel sıvı yağlar,Vegetable oils,0115,01151,2018
+0115112,7,Ayçiçek yağı,Sunflower oil,01151,01151,2018
+0115131,7,Zeytinyağı,Olive oil,01151,01151,2018
+01152,5,Tereyağı ve sütten elde edilen diğer yağlar,Butter and other oils and fats derived from milk,0115,01152,2018
+0115211,7,Tereyağı,Butter,01152,01152,2018
+01153,5,Margarin,Margarine and similar preparations,0115,01153,2018
+0115301,7,Margarin,Margarine,01153,01153,2018
+0116,4,Meyveler ve sert kabuklu meyveler,Fruits and nuts,011,0116,2018
+01161,5,"Hurma, incir ve tropikal meyveler, taze","Dates, figs and tropical fruits, fresh",0116,01161,2018
+0116121,7,Muz,Bananas,01161,01161,2018
+01162,5,"Turunçgiller, taze","Citrus fruits, fresh",0116,01162,2018
+0116221,7,Limon,Lemon,01162,01162,2018
+0116231,7,Portakal,Orange,01162,01162,2018
+0116241,7,Mandalina,Mandarin (tangerine),01162,01162,2018
+01163,5,"Sert çekirdekli ve yumuşak çekirdekli meyveler, taze","Stone fruits and pome fruits, fresh",0116,01163,2018
+0116311,7,Elma,Apple,01163,01163,2018
+0116321,7,"Armut, ayva","Pears, quinces",01163,01163,2018
+0116351,7,Şeftali,Peach,01163,01163,2018
+01164,5,"Üzümsü meyveler, taze","Berries, fresh",0116,01164,2018
+0116451,7,Çilek,Strawberries,01164,01164,2018
+01165,5,"Diğer meyveler, taze","Other fruits, fresh",0116,01165,2018
+0116511,7,Üzüm,Grapes (fresh),01165,01165,2018
+0116521,7,Kivi,Kiwi fruit,01165,01165,2018
+0116531,7,Kavun,Melon,01165,01165,2018
+0116541,7,Karpuz,Watermelon,01165,01165,2018
+0116591,7,Nar,Pomegranate,01165,01165,2018
+01167,5,Kurutulmuş ve dehidre meyveler,"Fruits, dried and dehydrated",0116,01167,2018
+0116711,7,Kuru üzüm,Raisins (dried grapes),01167,01167,2018
+0116791,7,Kuru hurma,Dried dates,01167,01167,2018
+0116793,7,Kuru kayısı,Dried apricots,01167,01167,2018
+01168,5,"Sert kabuklu meyveler, kabuklu veya kabuksuz","Nuts, in shell or shelled",0116,01168,2018
+0116811,7,Badem içi,Almond kernels,01168,01168,2018
+0116843,7,Fındık içi,Hazelnut kernels,01168,01168,2018
+0116854,7,Antep fıstığı,Pistachios,01168,01168,2018
+0116862,7,Ceviz içi,Walnut kernels,01168,01168,2018
+0116886,7,Yer fıstığı,Peanuts,01168,01168,2018
+0116891,7,Kabak çekirdeği,Pumpkin seeds,01168,01168,2018
+0116897,7,Leblebi,Roasted chickpeas (leblebi),01168,01168,2018
+0116898,7,Ay çekirdeği,Sunflower seeds,01168,01168,2018
+0117,4,"Sebzeler, yumrulu sebzeler, plantainler, yemeklik muzlar ve bakliyat","Vegetables, tubers, plantains, cooking bananas and pulses",011,0117,2018
+01171,5,"Yeşil yapraklı veya saplı sebzeler, taze veya soğutulmuş","Leafy or stem vegetables, fresh or chilled",0117,01171,2018
+0117123,7,Lahana,Cabbage,01171,01171,2018
+0117131,7,Karnabahar,Cauliflower,01171,01171,2018
+0117141,7,Marul çeşitleri,Leaf lettuce (curly),01171,01171,2018
+0117151,7,Ispanak,Spinach,01171,01171,2018
+01172,5,"Meyvesi yenen sebzeler, taze veya soğutulmuş (domates, biber, salatalık, kabak vb.)","Fruit-bearing vegetables, fresh or chilled",0117,01172,2018
+0117211,7,Çarliston biber,Long green pepper (çarliston),01172,01172,2018
+0117215,7,Diğer taze biber çeşitleri,Other peppers,01172,01172,2018
+0117222,7,Salatalık,Cucumber,01172,01172,2018
+0117234,7,Patlıcan,Eggplant (aubergine),01172,01172,2018
+0117241,7,Domates,Tomatoes,01172,01172,2018
+0117253,7,Kabak,Zucchini (courgette),01172,01172,2018
+01173,5,"Yeşil baklagil sebzeleri, taze veya soğutulmuş","Green leguminous vegetables, fresh or chilled",0117,01173,2018
+0117312,7,Taze fasulye,Fresh green beans,01173,01173,2018
+01174,5,"Diğer sebzeler, taze veya soğutulmuş (soğan, sarımsak, havuç, mantar, zeytin vb.)","Other vegetables, fresh or chilled",0117,01174,2018
+0117410,7,Havuç,Carrots,01174,01174,2018
+0117416,7,Turp,Radish,01174,01174,2018
+0117421,7,Kuru sarımsak,Dried garlic (bulb),01174,01174,2018
+0117431,7,Kuru soğan,Onions (dry),01174,01174,2018
+0117445,7,Pırasa,Leek,01174,01174,2018
+0117452,7,Kültür mantarı,Cultivated mushrooms,01174,01174,2018
+0117476,7,Zeytin (sofralık),Table olives,01174,01174,2018
+01175,5,Yumrulu sebzeler,"Tubers, plantains and cooking bananas, fresh or chilled",0117,01175,2018
+0117511,7,Patates,Potatoes,01175,01175,2018
+01176,5,Kuru baklagiller,Pulses,0117,01176,2018
+0117611,7,Kuru fasulye,Dried beans,01176,01176,2018
+0117632,7,Nohut,Chickpeas,01176,01176,2018
+0117643,7,Mercimek,Lentils,01176,01176,2018
+01179,5,"Konserve edilmiş veya işlenmiş sebze içerikli ürünler (salça, turşu, zeytin vb.)","Vegetables, tubers, plantains, cooking bananas and pulses, ground, and in other preparations",0117,01179,2018
+0117923,7,Sebze konserveleri,Canned vegetables,01179,01179,2018
+0117992,7,Turşu,Pickles,01179,01179,2018
+0117995,7,Salça,Tomato paste,01179,01179,2018
+0117998,7,Cipsler,Chips (crisps),01179,01179,2018
+0118,4,"Şeker, şekerlemeler ve tatlılar","Sugar, confectionery and desserts",011,0118,2018
+01181,5,Şeker,Cane sugar and beet sugar,0118,01181,2018
+0118121,7,Toz şeker,Granulated sugar,01181,01181,2018
+0118122,7,Kesme şeker,Sugar cubes,01181,01181,2018
+01183,5,"Reçel, meyve jöleleri, marmelat, meyve püreleri ve ezmeleri, bal","Jams, marmalades, fruit jellies, purées and pastes, and honey",0118,01183,2018
+0118313,7,Bal,Honey,01183,01183,2018
+0118391,7,Reçel,Jam,01183,01183,2018
+0118397,7,Pekmez,Molasses (grape molasses),01183,01183,2018
+01184,5,"Sert kabuklu meyve püresi, meyve ezmesi ve macunu","Nut purées, nut butters and nut pastes",0118,01184,2018
+0118401,7,Fındık ezmesi,Hazelnut paste,01184,01184,2018
+0118408,7,Tahin,Tahini (sesame paste),01184,01184,2018
+01185,5,"Çikolata, kakao, kakao bazlı gıda ürünleri","Chocolate, cocoa and cocoa-based food products",0118,01185,2018
+0118512,7,Çikolata,Chocolate,01185,01185,2018
+0118593,7,Sürülebilir krem çikolata,Chocolate spread,01185,01185,2018
+01186,5,"Buz, dondurma ve buzlu şerbet (sorbe)","Ice, ice cream and sorbets",0118,01186,2018
+0118601,7,Dondurma,Ice cream,01186,01186,2018
+01189,5,Başka yerde sınıflandırılmamış tatlılar ve diğer şekerlemeler,Other sugar confectionery and desserts n.e.c.,0118,01189,2018
+0118916,7,Tahin helvası,Halva (tahini halva),01189,01189,2018
+0118991,7,Lokum,Turkish delight,01189,01189,2018
+0118994,7,Sakız,Chewing gum,01189,01189,2018
+0118995,7,Ambalajlı şeker,Wrapped candy,01189,01189,2018
+0119,4,Yemeye hazır gıdalar ve başka yerde sınıflandırılmamış diğer gıda ürünleri,Ready-made food and other food products,011,0119,2018
+01191,5,"Yemeye hazır gıdalar (hazır pizza, börek, çorba vb.)",Ready-made food,0119,01191,2018
+0119145,7,Hazır pizzalar,Frozen and ready pizzas,01191,01191,2018
+0119161,7,Hazır çorbalar,Instant soups,01191,01191,2018
+0119192,7,Hazır börekler,Ready meals (su böreği),01191,01191,2018
+0119195,7,Diğer hazır yemekler,Other ready meals,01191,01191,2018
+01192,5,Bebek mamaları,Baby food,0119,01192,2018
+0119212,7,Bebek sütü (toz karışım),Infant formula (powdered mix),01192,01192,2018
+01193,5,"Tuz, çeşniler ve soslar","Salt, condiments and sauces",0119,01193,2018
+0119311,7,Tuz,Salt,01193,01193,2018
+0119393,7,Sirke,Vinegar,01193,01193,2018
+0119396,7,Ketçap,Ketchup,01193,01193,2018
+0119397,7,Mayonez,Mayonnaise,01193,01193,2018
+01194,5,"Baharatlar, yemeklerde kullanılan otlar ve tohumlar","Spices, culinary herbs and seeds",0119,01194,2018
+0119401,7,Taze aromatik otlar,Fresh herbs,01194,01194,2018
+0119402,7,Baharatlar,Spices,01194,01194,2018
+01199,5,Başka yerde sınıflandırılmamış diğer gıda ürünleri,Other food products n.e.c.,0119,01199,2018
+0119902,7,Kabartma maddeleri,Raising agents,01199,01199,2018
+0119904,7,Hazır toz tatlı karışımları,Instant dessert powders,01199,01199,2018
+012,3,Alkolsüz içecekler,Non-alcoholic beverages,01,012,2018
+0121,4,Meyve ve sebze suları,Fruit and vegetable juices,012,0121,2018
+01210,5,Meyve ve sebze suları,Fruit and vegetable juices,0121,01210,2018
+0121001,7,Meyve suyu,Fruit juice,01210,01210,2018
+0122,4,Kahve ve kahve ikameleri,Coffee and coffee substitutes,012,0122,2018
+01220,5,Kahve,Coffee and coffee substitutes,0122,01220,2018
+0122011,7,Kahve,Coffee,01220,01220,2018
+0122012,7,Hazır kahve,Instant coffee,01220,01220,2018
+0123,4,"Çay, mate çayı ve demlenerek hazırlanan diğer bitkisel ürünler","Tea, maté and other plant-derived products for infusion",012,0123,2018
+01230,5,Çay ve demlenerek hazırlanan diğer bitkisel ürünler,"Tea, maté and other plant-derived products for infusion",0123,01230,2018
+0123021,7,Çay,Tea,01230,01230,2018
+0123034,7,Soğuk çay,Iced tea,01230,01230,2018
+0125,4,Maden suları ve kaynak suları,Water,012,0125,2018
+01250,5,Maden suları ve kaynak suları,Water,0125,01250,2018
+0125001,7,Su,Bottled water,01250,01250,2018
+0125002,7,Maden suyu ve sodası,Mineral water and soda,01250,01250,2018
+0126,4,Meşrubatlar,Soft drinks,012,0126,2018
+01260,5,Meşrubatlar,Soft drinks,0126,01260,2018
+0126002,7,Gazoz,Soft drinks,01260,01260,2018
+0126003,7,Kola,Cola drinks,01260,01260,2018
+02,2,"Alkollü içecekler, tütün ve tütün ürünleri","Alcoholic beverages, tobacco",,02,2018
+021,3,Alkollü içecekler,Alcoholic beverages,02,021,2018
+0211,4,İçkiler ve likörler,Spirits and liquors,021,0211,2018
+02110,5,İçkiler ve likörler,Spirits and liquors,0211,02110,2018
+0211001,7,Rakı,Raki,02110,02110,2018
+0211002,7,Votka,Vodka,02110,02110,2018
+0211006,7,Viski,Whisky,02110,02110,2018
+0212,4,Şaraplar,Wine,021,0212,2018
+02121,5,"Şarap, üzümden",Wine from grapes,0212,02121,2018
+0212101,7,Şarap,Wine,02121,02121,2018
+0213,4,Biralar,Beer,021,0213,2018
+02130,5,Biralar,Beer,0213,02130,2018
+0213001,7,Bira,Beer,02130,02130,2018
+023,3,Tütün ve tütün ürünleri,Tobacco,02,023,2018
+0230,4,Tütün ve tütün ürünleri,Tobacco,023,0230,2018
+02301,5,Sigaralar,Cigarettes,0230,02301,2018
+0230101,7,Sigaralar,Cigarettes,02301,02301,2018
+03,2,Giyim ve ayakkabı,Clothing and footwear,,03,2018
+031,3,Giyim,Clothing,03,031,2018
+0312,4,Giysiler,Garments,031,0312,2018
+03121,5,Erkek ve erkek çocuk giysileri,Garments for men or boys,0312,03121,2018
+0312104,7,Erkek kaban,Men’s overcoat,03121,03121,2018
+0312105,7,Erkek mont,Men’s jacket,03121,03121,2018
+0312108,7,Erkek takım elbise,Men’s suit,03121,03121,2018
+0312109,7,Erkek ceket,Men’s blazer and jacket,03121,03121,2018
+0312110,7,Erkek pantolon,Men’s trousers,03121,03121,2018
+0312112,7,Erkek kazak,Men’s sweater,03121,03121,2018
+0312115,7,Erkek gömlek,Men’s shirt,03121,03121,2018
+0312116,7,Erkek sweatshirt,Men’s sweatshirt,03121,03121,2018
+0312117,7,Erkek tişört,Men’s t-shirt,03121,03121,2018
+0312120,7,Erkek eşofman altı,Men’s sweatpants,03121,03121,2018
+0312122,7,Erkek pijama takımı,Men’s pyjamas,03121,03121,2018
+0312126,7,Erkek iç çamaşırı,Men’s underwear,03121,03121,2018
+0312131,7,Erkek çorap,Men’s socks,03121,03121,2018
+0312143,7,Erkek çocuk mont,Boys’ jacket,03121,03121,2018
+0312152,7,Erkek çocuk pantolon,Boys’ trousers,03121,03121,2018
+0312158,7,Erkek çocuk sweatshirt,Boys’ sweatshirt,03121,03121,2018
+0312159,7,Erkek çocuk tişört,Boys’ t-shirt,03121,03121,2018
+0312164,7,Erkek çocuk eşofman altı,Boys’ sweatpants,03121,03121,2018
+0312165,7,Erkek çocuk pijama takımı,Boys’ pyjamas,03121,03121,2018
+0312168,7,Erkek çocuk iç çamaşırı,Boys’ underwear,03121,03121,2018
+0312172,7,Erkek çocuk çorap,Boys’ socks,03121,03121,2018
+03122,5,Kadın ve kız çocuk giysileri,Garments for women or girls,0312,03122,2018
+0312204,7,Kadın kaban,Women’s overcoat,03122,03122,2018
+0312205,7,Kadın mont,Women’s jacket,03122,03122,2018
+0312213,7,Kadın elbise,Women’s dress,03122,03122,2018
+0312214,7,Kadın ceket,Women’s blazer and jacket,03122,03122,2018
+0312215,7,Kadın etek,Women’s skirt,03122,03122,2018
+0312216,7,Kadın pantolon,Women’s trousers,03122,03122,2018
+0312217,7,Kadın hırka,Women’s cardigan,03122,03122,2018
+0312219,7,Kadın kazak,Women’s sweater,03122,03122,2018
+0312222,7,Kadın gömlek,Women’s shirt,03122,03122,2018
+0312223,7,Kadın sweatshirt,Women’s sweatshirt,03122,03122,2018
+0312224,7,Kadın tişört,Women’s t-shirt,03122,03122,2018
+0312230,7,Kadın eşofman altı,Women’s sweatpants,03122,03122,2018
+0312235,7,Kadın pijama takımı,Women’s pyjamas,03122,03122,2018
+0312238,7,Kadın iç çamaşırı,Women’s underwear,03122,03122,2018
+0312243,7,Kadın çorap,Women’s socks,03122,03122,2018
+0312252,7,Kız çocuk mont,Girls’ jacket,03122,03122,2018
+0312262,7,Kız çocuk pantolon,Girls’ trousers,03122,03122,2018
+0312269,7,Kız çocuk sweatshirt,Girls’ sweatshirt,03122,03122,2018
+0312270,7,Kız çocuk tişört,Girls’ t-shirt,03122,03122,2018
+0312273,7,Kız çocuk tayt,Girls’ leggings,03122,03122,2018
+0312275,7,Kız çocuk eşofman altı,Girls’ sweatpants,03122,03122,2018
+0312276,7,Kız çocuk pijama takımı,Girls’ pyjamas,03122,03122,2018
+0312284,7,Kız çocuk çorap,Girls’ socks,03122,03122,2018
+03123,5,Bebek giysileri (0-2 yaş),Garments for infants (under 2 years of age),0312,03123,2018
+0312304,7,Bebek tulumu,Baby overall,03123,03123,2018
+0312309,7,Bebek pijama takımı,Baby pyjamas,03123,03123,2018
+0312310,7,Bebek iç çamaşırı,Baby underwear,03123,03123,2018
+0312316,7,Bebek elbise,Baby dress,03123,03123,2018
+03124,5,Okul üniformaları,School uniforms,0312,03124,2018
+0312401,7,Okul forması,School uniform,03124,03124,2018
+0313,4,Diğer giyim eşyaları ve giyim aksesuarları,Other articles of clothing and clothing accessories,031,0313,2018
+03131,5,Diğer giyim eşyaları,Other articles of clothing,0313,03131,2018
+0313108,7,Erkek kemer,Men's belt,03131,03131,2018
+0313110,7,Kadın eşarp,Women's scarf,03131,03131,2018
+0314,4,"Giyim eşyalarının temizlenmesi, onarımı, tadilatı, dikimi ve kiralanması","Cleaning, repair, tailoring and hire of clothing",031,0314,2018
+03141,5,Giyim eşyalarının temizlenmesi,Cleaning of clothing,0314,03141,2018
+0314101,7,Kuru temizleme ücreti,Dry cleaning fee,03141,03141,2018
+03142,5,"Giyim eşyalarının onarımı, tadilatı, dikimi ve kiralanması","Repair, tailoring and hire of clothing",0314,03142,2018
+0314205,7,Giysi tamir ücreti,Clothing repair fee,03142,03142,2018
+032,3,Ayakkabılar,Footwear,03,032,2018
+0321,4,Ayakkabılar,Shoes and other footwear,032,0321,2018
+03211,5,Erkek ayakkabıları,Footwear for men,0321,03211,2018
+0321101,7,Erkek ayakkabı,Men’s shoes,03211,03211,2018
+0321102,7,Erkek bot,Men’s boots,03211,03211,2018
+0321104,7,Erkek spor ayakkabısı,Men’s sneakers,03211,03211,2018
+03212,5,Kadın ayakkabıları,Footwear for women,0321,03212,2018
+0321201,7,Kadın ayakkabı,Women’s shoes,03212,03212,2018
+0321202,7,Kadın bot,Women’s boots,03212,03212,2018
+0321204,7,Kadın spor ayakkabısı,Women’s sneakers,03212,03212,2018
+0321206,7,Kadın terlik,Women’s slippers,03212,03212,2018
+03213,5,Bebek ve çocuk ayakkabıları,Footwear for infants and children,0321,03213,2018
+0321302,7,Çocuk bot,Children’s boots,03213,03213,2018
+0321304,7,Çocuk spor ayakkabısı,Children’s sneakers,03213,03213,2018
+04,2,"Konut, su, elektrik, gaz ve diğer yakıtlar","Housing, water, electricity, gas and other fuels",,04,2018
+041,3,Konut için yapılan gerçek kira ödemeleri,Actual rental payments made for housing,04,041,2018
+0411,4,Ana ikametgah için kiracılar tarafından ödenen gerçek kiralar,Actual rental payments made by tenants for main residence,041,0411,2018
+04110,5,Kiracılar tarafından ödenen gerçek kira,Actual rental payments made by tenants for main residence,0411,04110,2018
+0411001,7,Kiracılar tarafından ödenen gerçek kira,Actual rentals paid by tenants,04110,04110,2018
+043,3,"Konutun bakımı, onarımı ve güvenliği","Maintenance, repair and security of the dwelling",04,043,2018
+0431,4,Konutun bakım ve onarımı için malzemeler ve güvenlik ekipmanları,Security equipment and materials for dwelling maintenance and repair,043,0431,2018
+04311,5,Konutun bakım ve onarımı için malzemeler,Materials for the maintenance and repair of the dwelling,0431,04311,2018
+0431101,7,Badana ve boya malzemeleri,Paint and coating materials,04311,04311,2018
+0431102,7,Yer ve duvar döşeme malzemeleri,Floor and wall covering materials,04311,04311,2018
+0431106,7,Pvc kapı ve pencere malzemeleri,PVC door and window materials,04311,04311,2018
+0431108,7,Sıhhi tesisat malzemeleri,Plumbing materials,04311,04311,2018
+0431109,7,Konutun bakım ve onarımına yönelik diğer malzemeler,Other materials for maintenance and repair of household,04311,04311,2018
+0432,4,"Konutun bakım, onarım ve güvenlik hizmetleri","Services for the maintenance, repair and security of the dwelling",043,0432,2018
+04320,5,"Konutun bakım, onarım ve güvenlik hizmetleri","Services for the maintenance, repair and security of the dwelling",0432,04320,2018
+0432015,7,Konutun bakım ve onarımına yönelik işçilik ücretleri,Labour fee for maintenance and repair of household,04320,04320,2018
+044,3,Konutla ilgili su temini ve çeşitli hizmetler,Water supply and miscellaneous services relating to the dwelling,04,044,2018
+0441,4,Su temini,Water supply,044,0441,2018
+04411,5,Su (şebeke suyu),Water supply delivered through network systems,0441,04411,2018
+0441101,7,Su (belediye şebeke suyu),Water supply (municipal),04411,04411,2018
+045,3,"Elektrik, gaz ve diğer yakıtlar","Electricity, gas and other fuels",04,045,2018
+0451,4,Elektrik,Electricity,045,0451,2018
+04510,5,Elektrik,Electricity,0451,04510,2018
+0451001,7,Elektrik,Electricity,04510,04510,2018
+0452,4,Gaz,Gas,045,0452,2018
+04521,5,Doğalgaz ve ilgili abonelik ücretleri,Natural gas through networks,0452,04521,2018
+0452101,7,Doğalgaz,Natural gas (pipeline),04521,04521,2018
+0452102,7,Doğalgaz abonelik ücreti,Natural gas connection fee,04521,04521,2018
+04522,5,Tüpgaz (ev tüpü),Liquefied hydrocarbons,0452,04522,2018
+0452201,7,Tüpgaz (ev tüpü),LPG cylinders,04522,04522,2018
+0454,4,Katı yakıtlar,Solid fuels,045,0454,2018
+04541,5,"Kömür, kömür briketi ve turba","Coal, coal briquettes, peat and peat briquettes",0454,04541,2018
+0454101,7,Kömür,Coal,04541,04541,2018
+04542,5,"Yakacak odun, peletler ve briketler dahil","Wood fuel, including pellets and briquettes",0454,04542,2018
+0454201,7,Odun,Firewood,04542,04542,2018
+05,2,"Mobilya, mefruşat ve evde kullanılan ekipmanlar ile rutin ev bakım ve onarımı","Furnishings, household equipment and routine household maintenance",,05,2018
+051,3,"Mobilya, mefruşat ve halılar","Furniture, furnishings, and loose carpets",05,051,2018
+0511,4,"Mobilya, mefruşat ve halılar","Furniture, furnishings and loose carpets",051,0511,2018
+05111,5,Ev mobilyaları,Household furniture,0511,05111,2018
+0511102,7,Mutfak masası,Kitchen table,05111,05111,2018
+0511105,7,Mutfak sandalyesi,Kitchen chair,05111,05111,2018
+0511108,7,Yatak odası takımı,Bedroom set,05111,05111,2018
+0511111,7,Yatak,Bed,05111,05111,2018
+0511114,7,Yatak bazası,Bed base,05111,05111,2018
+0511115,7,Genç odası takımı,Youth room set,05111,05111,2018
+0511116,7,Oturma odası takımı,Living room set,05111,05111,2018
+0511117,7,Yemek odası takımı,Dining room set,05111,05111,2018
+05114,5,"Mefruşat, halılar ve kilimler","Furnishings, loose carpets and rugs",0511,05114,2018
+0511401,7,Halı,Carpet (rug),05114,05114,2018
+052,3,Ev tekstilleri,Household textiles,05,052,2018
+0521,4,Ev tekstilleri,Household textiles,052,0521,2018
+05211,5,Döşemelik kumaşlar ve perdeler,Furnishing fabrics and curtains,0521,05211,2018
+0521101,7,Perde,Curtains,05211,05211,2018
+0521102,7,Stor perde,Roller blinds,05211,05211,2018
+0521103,7,Tül perde,Sheer curtains,05211,05211,2018
+05212,5,Yatak takımları ve yatak olarak kullanılan eşyalar,Bed linen and bedding,0521,05212,2018
+0521201,7,Yatak örtüsü,Bedspread,05212,05212,2018
+0521204,7,Yorgan,Duvet,05212,05212,2018
+0521206,7,Battaniye,Blanket,05212,05212,2018
+0521207,7,Pike takımı,Pique set,05212,05212,2018
+0521208,7,Nevresim takımı,Duvet cover set,05212,05212,2018
+0521209,7,Yastık,Pillow,05212,05212,2018
+05213,5,Masa ve banyo tekstili,Table linen and bathroom linen,0521,05213,2018
+0521307,7,Havlu,Towel,05213,05213,2018
+05219,5,Diğer ev tekstilleri,Other household textiles,0521,05219,2018
+0521904,7,Banyo paspası,Bath mat,05219,05219,2018
+0521905,7,Diğer ev tekstili,Other home textiles,05219,05219,2018
+053,3,Ev aletleri,Household appliances,05,053,2018
+0531,4,Elektrikli veya elektriksiz büyük ev aletleri,Major electric and other household appliances,053,0531,2018
+05311,5,Elektrikli büyük mutfak eşyaları,Major kitchen appliances,0531,05311,2018
+0531101,7,Buzdolabı,Refrigerator,05311,05311,2018
+0531103,7,Derin dondurucu,Deep freezer,05311,05311,2018
+0531106,7,Bulaşık makinesi,Dishwasher,05311,05311,2018
+0531108,7,Fırın ve ocaklar,Ovens and cookers,05311,05311,2018
+05312,5,Çamaşır makineleri ve kurutma makineleri,Major laundry appliances,0531,05312,2018
+0531201,7,Çamaşır makinesi,Washing machine,05312,05312,2018
+0531202,7,Çamaşır kurutma makinesi,Dryer,05312,05312,2018
+05313,5,"Isıtıcılar, klimalar",Heaters and air conditioners,0531,05313,2018
+0531301,7,Klima,Air conditioner,05313,05313,2018
+0531303,7,Soba,Stove heater,05313,05313,2018
+0531306,7,Kombi,Combi boiler,05313,05313,2018
+05314,5,Temizlik ekipmanları (elektrik süpürgesi vb.),Cleaning equipment,0531,05314,2018
+0531401,7,Elektrikli süpürgeler,Vacuum cleaner,05314,05314,2018
+0532,4,Küçük ev aletleri,Small household appliances,053,0532,2018
+05321,5,Yiyecek pişirme ve işlemede kullanılan küçük aletler,Small appliances for the cooking and processing of food,0532,05321,2018
+0532101,7,Elektrikli kesici aletler (blender),Food processors and blenders,05321,05321,2018
+0532102,7,Elektrikli küçük ev aletleri,Small electric appliances,05321,05321,2018
+05322,5,İçecek hazırlamada kullanılan küçük aletler,Small appliances for the preparation of beverages,0532,05322,2018
+0532201,7,Elektrikli çay makinesi,Electric tea maker,05322,05322,2018
+05329,5,Diğer küçük ev aletleri,Other small household appliances,0532,05329,2018
+0532901,7,Ütü,Iron,05329,05329,2018
+0533,4,"Ev aletlerinin onarımı, kurulumu ve kiralanması","Repair, installation and hire of household appliances",053,0533,2018
+05330,5,"Ev aletlerinin onarımı, kurulumu ve kiralanması","Repair, installation and hire of household appliances",0533,05330,2018
+0533001,7,Ev aletlerinin bakım ve onarımı,Repair of household appliances,05330,05330,2018
+054,3,"Züccaciye, yemek takımı ve ev gereçleri","Glassware, tableware and household utensils",05,054,2018
+0540,4,"Züccaciye, yemek takımı ve ev gereçleri","Glassware, tableware and household utensils",054,0540,2018
+05401,5,"Cam, kristal, seramik, porselen ve çin porseleni eşyalar","Glassware, crystal ware, ceramic ware and china ware",0540,05401,2018
+0540102,7,Cam ev eşyası,Glass household utensils,05401,05401,2018
+0540104,7,Porselen ev eşyası,Porcelain household utensils,05401,05401,2018
+05402,5,Çatal bıçak takımları ve gümüş çatal bıçak takımları,"Cutlery, flatware and silverware",0540,05402,2018
+0540201,7,"Kaşık, çatal, bıçak takımı (çelik)",Steel cutlery set,05402,05402,2018
+05403,5,Mutfak gereçleri ve eşyaları,Kitchen utensils and articles,0540,05403,2018
+0540301,7,Çelik mutfak eşyaları,Steel kitchenware,05403,05403,2018
+0540314,7,Yapışmaz malzemeden mutfak eşyaları,Non-stick kitchenware,05403,05403,2018
+0540316,7,Termos,Thermos,05403,05403,2018
+055,3,Ev ve bahçe alet ve ekipmanları,Tools and equipment for house and garden,05,055,2018
+0552,4,Motorlu olmayan ev ve bahçe aletleri ve çeşitli aksesuarlar,Non-motorized tools and miscellaneous accessories,055,0552,2018
+05522,5,"Çeşitli hırdavat malzemeleri ve aksesuarlar (pil, ampul vb.)",Miscellaneous accessories,0552,05522,2018
+0552201,7,Pil,Battery,05522,05522,2018
+0552203,7,Ampul,Light bulb,05522,05522,2018
+056,3,Rutin ev bakımı için mal ve hizmetler,Goods and services for routine household maintenance,05,056,2018
+0561,4,Dayanıklı olmayan ev eşyaları,Non-durable household goods,056,0561,2018
+05611,5,Ev temizlik ve bakım ürünleri,Household cleaning and maintenance products,0561,05611,2018
+0561101,7,Çamaşır için temizlik ve bakım ürünleri,Laundry cleaning and care products,05611,05611,2018
+0561102,7,Bulaşık için temizlik ve bakım ürünleri,Dishwashing cleaning and care products,05611,05611,2018
+0561103,7,Hijyenik zeminler için temizlik ve bakım ürünleri,Floor hygiene cleaning and care products,05611,05611,2018
+0561106,7,Temizlik bezleri,Cleaning cloths,05611,05611,2018
+0561198,7,Yüzey temizlik havlusu,Surface cleaning towel and wipes,05611,05611,2018
+05619,5,Diğer dayanıklı olmayan ev eşyaları,Other non-durable household goods,0561,05619,2018
+0561902,7,"Saklama ve muhafaza malzemeleri (streç film, alüminyum folyo vb.)","Storage and preservation materials (cling film, aluminum foil etc.)",05619,05619,2018
+0561903,7,"Kağıt sofra malzemeleri (kağıt havlu, kağıt peçete vb.)","Paper tableware (paper towel, napkin etc.)",05619,05619,2018
+0561915,7,Diğer dayanıklı olmayan ev eşyaları,Other non-durable household goods,05619,05619,2018
+0562,4,Ev içi hizmetler ve hanehalkı hizmetleri,Domestic services and household services,056,0562,2018
+05629,5,Diğer hanehalkı hizmetleri,Other household services,0562,05629,2018
+0562901,7,Ev eşyalarının bakım ve onarımına yönelik hizmetler,Household maintenance and repair services,05629,05629,2018
+0562902,7,Gündelikçi ücreti,Maid and cleaners' fee,05629,05629,2018
+06,2,Sağlık,Health,,06,2018
+061,3,İlaçlar ve sağlık ürünleri,Medicines and health products,06,061,2018
+0611,4,İlaçlar,Medicines,061,0611,2018
+06111,5,"İlaçlar, aşılar ve diğer eczacılık ürünleri","Medicines, vaccines and other pharmaceutical preparations",0611,06111,2018
+0611101,7,İlaçlar,Medicines,06111,06111,2018
+0611102,7,İlaç katılım payı,Medicine copayment,06111,06111,2018
+0613,4,Yardımcı ürünler,Assistive products,061,0613,2018
+06131,5,Görmeye yardımcı ürünler,Assistive products for vision,0613,06131,2018
+0613101,7,Numaralı gözlük cam ve çerçevesi,Prescription eyeglass lenses and frames,06131,06131,2018
+0613102,7,Kontakt lens,Contact lenses,06131,06131,2018
+06133,5,Hareket ve günlük yaşam için yardımcı ürünler,Assistive products for mobility and daily living,0613,06133,2018
+0613318,7,Günlük yaşam için destekleyici ürünler,Assistive products for daily life,06133,06133,2018
+062,3,Ayaktan tedavi hizmetleri,Outpatient care services,06,062,2018
+0622,4,Ayaktan ağız ve diş tedavi hizmetleri,Outpatient dental services,062,0622,2018
+06229,5,Diğer ayaktan ağız ve diş tedavi hizmetleri,Other outpatient dental services,0622,06229,2018
+0622902,7,Diş dolgusu ücreti,Dental filling fee,06229,06229,2018
+0622906,7,Diş implantı ücreti,Dental implant fee,06229,06229,2018
+0622907,7,Diş kanal tedavisi ücreti,Dental root canal treatment fee,06229,06229,2018
+0622908,7,Diş protez kaplama ücreti,Dental crown and prosthesis fee,06229,06229,2018
+0623,4,Diğer ayaktan tedavi hizmetleri,Other outpatient care services,062,0623,2018
+06231,5,Ayaktan tedavi edici ve rehabilite edici hizmetler,Outpatient curative and rehabilitative services,0623,06231,2018
+0623101,7,Doktor muayene ücreti,Doctor consultation fee,06231,06231,2018
+0623102,7,Muayene katılım payı,Patient share for doctor consultation,06231,06231,2018
+0623103,7,Fizik tedavi ücreti,Physical therapy fee,06231,06231,2018
+063,3,Yatarak tedavi hizmetleri,Inpatient care services,06,063,2018
+0631,4,Yatarak tedavi edici ve rehabilite edici hizmetler,Inpatient curative and rehabilitative services,063,0631,2018
+06310,5,Yatarak tedavi edici ve rehabilite edici hizmetler,Inpatient curative and rehabilitative services,0631,06310,2018
+0631002,7,Ameliyat ücreti,Surgery fee,06310,06310,2018
+0631003,7,Normal doğum ücreti,Normal delivery fee,06310,06310,2018
+0631004,7,Sezaryen doğum ücreti,Caesarean delivery fee,06310,06310,2018
+064,3,Diğer sağlık hizmetleri,Other health services,06,064,2018
+0641,4,Tanısal görüntüleme hizmetleri ve medikal (tıbbi) laboratuvar hizmetleri,Diagnostic imaging services and medical laboratory services,064,0641,2018
+06410,5,Tanısal görüntüleme hizmetleri ve medikal (tıbbi) laboratuvar hizmetleri,Diagnostic imaging services and medical laboratory services,0641,06410,2018
+0641001,7,Röntgen ücreti,X-ray fee,06410,06410,2018
+0641002,7,Ultrason ücreti,Ultrasound fee,06410,06410,2018
+0641005,7,Mr (emar) ücreti,MRI (magnetic resonance imaging) fee,06410,06410,2018
+0641008,7,Laboratuvar tahlil ücreti,Laboratory test fee,06410,06410,2018
+07,2,Ulaştırma,Transport,,07,2018
+071,3,Araç satın alımı,Purchase of vehicles,07,071,2018
+0711,4,Motorlu taşıtlar,Motor cars,071,0711,2018
+07111,5,Birinci el motorlu taşıtlar,New motor cars,0711,07111,2018
+0711104,7,Benzinli otomobil,Petrol (gasoline) car,07111,07111,2018
+0711107,7,Hibrit otomobil,Hybrid car,07111,07111,2018
+0711109,7,Elektrikli otomobil,Electric car,07111,07111,2018
+0712,4,Motosikletler,Motorcycles,071,0712,2018
+07120,5,Motosikletler,Motorcycles,0712,07120,2018
+0712001,7,Motosiklet,Motorcycle,07120,07120,2018
+0713,4,Bisikletler,Bicycles,071,0713,2018
+07130,5,Bisikletler,Bicycles,0713,07130,2018
+0713001,7,Bisiklet,Bicycle,07130,07130,2018
+072,3,Kişisel ulaşım araçlarının kullanımı,Operation of personal transport equipment,07,072,2018
+0721,4,Kişisel ulaşım araçlarının parça ve aksesuarları,Parts and accessories for personal transport equipment,072,0721,2018
+07211,5,Lastikler,Tyres,0721,07211,2018
+0721101,7,Otomobil lastikleri,Vehicle tyres,07211,07211,2018
+07212,5,Kişisel ulaşım araçlarının parçaları,Parts for personal transport equipment,0721,07212,2018
+0721201,7,Otomobil yedek parça ve ekipmanları,Vehicle spare parts and equipment,07212,07212,2018
+07213,5,Kişisel ulaşım araçlarının aksesuarları,Accessories for personal transport equipment,0721,07213,2018
+0721302,7,Otomobil aksesuarları,Vehicle accessories,07213,07213,2018
+0722,4,Kişisel ulaşım araçları için yakıtlar ve yağlar,Fuels and lubricants for personal transport equipment,072,0722,2018
+07221,5,Motorin (Mazot),Diesel,0722,07221,2018
+0722101,7,Motorin (mazot),Diesel fuel,07221,07221,2018
+07222,5,Benzin,Petrol,0722,07222,2018
+0722201,7,Benzin,Petrol (gasoline),07222,07222,2018
+07223,5,Kişisel ulaşım araçları için diğer yakıtlar,Other fuels for personal transport equipment,0722,07223,2018
+0722301,7,LPG ücreti (taşıtlar için),LPG (for cars),07223,07223,2018
+0722398,7,Elektrikli araç şarj ücreti,Electric vehicle charging fee,07223,07223,2018
+07224,5,Yağlar,Lubricants,0722,07224,2018
+0722401,7,Motor yağları,Motor oils,07224,07224,2018
+0723,4,Kişisel ulaşım araçlarının bakım ve onarımı,Maintenance and repair of personal transport equipment,072,0723,2018
+07230,5,Kişisel ulaşım araçlarının bakım ve onarımı,Maintenance and repair of personal transport equipment,0723,07230,2018
+0723001,7,Otomobil yedek parça ve aksesuar montaj hizmeti,Installation of vehicle parts and accessories,07230,07230,2018
+0723002,7,Otomobil tamir ve bakım hizmeti,Repair and maintenance service of vehicles,07230,07230,2018
+0724,4,Kişisel ulaşım araçları ile ilgili diğer hizmetler,Other services related to personal transport equipment,072,0724,2018
+07242,5,Geçiş ücretleri,Toll facilities,0724,07242,2018
+0724201,7,Otoban geçiş ücreti,Motorway toll,07242,07242,2018
+0724202,7,Köprü geçiş ücreti,Bridge toll,07242,07242,2018
+07243,5,"Sürücü kursları, araç muayene, emisyon ölçüm ücreti vb. hizmetler","Driving lessons, tests, licences and roadworthiness tests",0724,07243,2018
+0724302,7,Sürücü kursu ücreti,Driving course fee,07243,07243,2018
+0724304,7,Araç muayene ve emisyon ölçüm ücreti,Vehicle inspection and emission fee,07243,07243,2018
+07244,5,Kişisel ulaşım araçlarının sürücüsüz olarak kiralanması,Hire of personal transport equipment without driver,0724,07244,2018
+0724401,7,Araç kiralama ücreti,Car rental fee,07244,07244,2018
+073,3,Yolcu taşıma hizmetleri,Passenger transport services,07,073,2018
+0731,4,Demir yolu ile yolcu taşımacılığı,Passenger transport by railway,073,0731,2018
+07311,5,Tren ile yolcu taşımacılığı,Passenger transport by train,0731,07311,2018
+0731102,7,Tren bileti ücreti (şehirlerarası),Intercity train fare,07311,07311,2018
+07312,5,Metro ve tramvay ile yolcu taşımacılığı,Passenger transport by rapid transit and tram,0731,07312,2018
+0731201,7,Metro bileti ücreti,Metro fare,07312,07312,2018
+0731203,7,Tramvay bileti ücreti,Tram fare,07312,07312,2018
+0732,4,Kara yolu ile yolcu taşımacılığı,Passenger transport by road,073,0732,2018
+07321,5,Otobüs ile yolcu taşımacılığı,Passenger transport by bus and coach,0732,07321,2018
+0732101,7,Belediye otobüs bileti ücreti,Urban bus fare,07321,07321,2018
+0732104,7,Şehirlerarası otobüs bileti ücreti,Intercity bus fare,07321,07321,2018
+0732106,7,Dolmuş ücreti,Shared taxi and minibus fare,07321,07321,2018
+07322,5,Taksi ve sürücüsü ile birlikte kiralanmış taşıtlarla yolcu taşımacılığı,Passenger transport by taxi and hired vehicle with driver,0732,07322,2018
+0732201,7,Taksi ücreti,Taxi fare,07322,07322,2018
+07323,5,Okul servisleri,Passenger transport for students to and from school,0732,07323,2018
+0732301,7,Okul servisi ücreti,School transport fee,07323,07323,2018
+0733,4,Hava yolu ile yolcu taşımacılığı,Passenger transport by air,073,0733,2018
+07331,5,Hava yolu ile yurt içi yolcu taşımacılığı,"Passenger transport by air, domestic",0733,07331,2018
+0733101,7,Uçak bileti ücreti (yurtiçi),Domestic flight fare,07331,07331,2018
+07332,5,Hava yolu ile yurt dışı yolcu taşımacılığı,"Passenger transport by air, international",0733,07332,2018
+0733201,7,Uçak bileti ücreti (yurt dışı),International flight fare,07332,07332,2018
+0734,4,Deniz ve iç sularda yolcu taşımacılığı,Passenger transport by sea and inland waterway,073,0734,2018
+07340,5,Deniz ve iç sularda yolcu taşımacılığı,Passenger transport by sea and inland waterway,0734,07340,2018
+0734001,7,Vapur bileti ücreti,Ferry fare,07340,07340,2018
+074,3,Posta ve mal taşımacılığı hizmetleri,Transport services for goods,07,074,2018
+0741,4,Posta ve kurye hizmetleri,Postal and courier services,074,0741,2018
+07412,5,Kurye ve paket/koli dağıtım hizmetleri,Courier and parcel delivery services,0741,07412,2018
+0741201,7,Kargo gönderim ücreti,Cargo delivery cost,07412,07412,2018
+0749,4,Diğer mal taşımacılığı,Other transport of goods,074,0749,2018
+07491,5,Nakliye ve depolama hizmetleri,Removal and storage services,0749,07491,2018
+0749101,7,Nakliye ücreti,Moving fee,07491,07491,2018
+07492,5,"Malların dağıtım ücretleri (kurye, paket servis vb.)",Delivery of goods,0749,07492,2018
+0749201,7,"Malların dağıtım ücretleri (kurye, paket servis vb.)",Delivery fee for goods,07492,07492,2018
+08,2,Bilgi ve iletişim,Information and communication,,08,2018
+081,3,Bilgi ve iletişim ekipmanları,Information and communication equipment,08,081,2018
+0812,4,Mobil telefon ekipmanları,Mobile telephone equipment,081,0812,2018
+08120,5,Mobil telefon ve ekipmanları,Mobile telephone equipment,0812,08120,2018
+0812002,7,Cep telefonu,Mobile phone,08120,08120,2018
+0813,4,Bilgi işleme ekipmanları,Information processing equipment,081,0813,2018
+08131,5,"Bilgisayarlar, diz üstü bilsayarlar ve tablet bilgisayarlar","Computers, laptops and tablets",0813,08131,2018
+0813101,7,Bilgisayar,Computer,08131,08131,2018
+08132,5,Bilgisayar çevre birimleri ve sarf malzemeleri,Peripheral equipment and its consumable components,0813,08132,2018
+0813209,7,Bilgisayar ekipmanları,Computer peripherals,08132,08132,2018
+0814,4,"Ses ve görüntü alma, kaydetme ve çoğaltma ekipmanları","Equipment for the reception, recording and reproduction of sound and vision",081,0814,2018
+08140,5,"Ses ve görüntü alma, kaydetme ve çoğaltma ekipmanları","Equipment for the reception, recording and reproduction of sound and vision",0814,08140,2018
+0814001,7,Ses ve görüntü ekipmanları,Audio-video equipment,08140,08140,2018
+0814007,7,Televizyon,Television,08140,08140,2018
+0819,4,Diğer bilgi ve iletişim ekipmanları ve aksesuarları,Other information and communication equipment and accessories,081,0819,2018
+08191,5,Diğer bilgi ve iletişim ekipmanları,Other information and communication equipment,0819,08191,2018
+0819103,7,Diğer iletişim ekipmanları,Other communication devices,08191,08191,2018
+08192,5,Diğer bilgi ve iletişim aksesuarları,Other information and communication accessories,0819,08192,2018
+0819201,7,Diğer bilgi ve iletişim aksesuarları,Info-communication accessories,08192,08192,2018
+083,3,Bilgi ve iletişim hizmetleri,Information and communication services,08,083,2018
+0832,4,Mobil iletişim hizmetleri,Mobile communication services,083,0832,2018
+08320,5,Mobil iletişim hizmetleri,Mobile communication services,0832,08320,2018
+0832001,7,Cep telefonu görüşme ücreti,Mobile phone service fee,08320,08320,2018
+0833,4,İnternet erişimi sağlama hizmetleri ve ağ depolama hizmetleri,Internet access provision services and online storage services,083,0833,2018
+08330,5,İnternet erişim hizmetleri,Internet access provision services and online storage services,0833,08330,2018
+0833001,7,İnternet ücreti,Internet service fee,08330,08330,2018
+0835,4,Bilgi ve iletişim ekipmanlarının onarımı ve kiralanması,Repair and rental of information and communication equipment,083,0835,2018
+08350,5,Bilgi ve iletişim ekipmanlarının onarımı ve kiralanması,Repair and rental of information and communication equipment,0835,08350,2018
+0835001,7,Bilgi ve iletişim ekipmanlarının tamir ve bakımı,Repair and maintenance of information and communication equipment,08350,08350,2018
+0839,4,Diğer bilgi ve iletişim hizmetleri,Other information and communication services,083,0839,2018
+08392,5,"Görsel-işitsel içeriklerin aboneliği, kiralanması ve çevrim içi yayın hizmetleri",Subscriptions to audiovisual streaming services and rental of audiovisual content,0839,08392,2018
+0839201,7,Görsel ve işitsel platform aboneliği,Digital content platform subscription,08392,08392,2018
+09,2,"Eğlence, dinlence, spor ve kültür","Recreation, sport and culture",,09,2018
+092,3,Diğer eğlence malları,Other recreational goods,09,092,2018
+0921,4,"Oyunlar, oyuncaklar ve hobiler","Games, toys and hobby-related articles",092,0921,2018
+09211,5,"Video oyunu bilgisayarları, oyun konsolları, oyun uygulamaları ve yazılımları","Video game computers, consoles, game applications and software",0921,09211,2018
+0921104,7,Elektronik oyunlar (oyun konsolları vb.),"Electronic games (game consoles, etc.)",09211,09211,2018
+09212,5,"Diğer oyunlar, oyuncaklar ve hobiler","Other games, toys and hobby-related articles",0921,09212,2018
+0921204,7,Diğer oyuncaklar,Other toys,09212,09212,2018
+0921207,7,Tekerlekli sürülebilir oyuncaklar,Ride-on wheeled toys,09212,09212,2018
+0922,4,"Spor, kamp ve açık hava eğlence ekipmanları","Sporting, camping and open-air recreation equipment",092,0922,2018
+09221,5,Spor ekipmanları,Sporting equipment,0922,09221,2018
+0922102,7,Evde kullanılan spor aletleri,Home fitness equipment,09221,09221,2018
+0922103,7,Spor ekipmanları,Sports equipment,09221,09221,2018
+0922107,7,Sportif faaliyetler için özel amaçlı giysi ve aksesuarlar,Special clothing and accessories for sporting activities,09221,09221,2018
+093,3,Bahçe ürünleri ve ev hayvanları,Garden products and pets,09,093,2018
+0932,4,Ev hayvanları ve ev hayvanları için ürünler,Pets and pet products,093,0932,2018
+09322,5,Ev hayvanları ve diğer evcil hayvanlar için ürünler,Products for pets and other household animals,0932,09322,2018
+0932201,7,Evcil hayvan mamaları,Pet food,09322,09322,2018
+0932204,7,Evcil hayvanlara yönelik diğer ürünler,Other pet products,09322,09322,2018
+094,3,Eğlence ve dinlence hizmetleri,Recreational services,09,094,2018
+0945,4,Veterinerlik ve ev hayvanları için diğer hizmetler,Veterinary and other services for pets,094,0945,2018
+09450,5,Veterinerlik ve ev hayvanları için diğer hizmetler,Veterinary and other services for pets,0945,09450,2018
+0945001,7,Veterinerlik hizmetleri,Veterinary services,09450,09450,2018
+0946,4,"Eğlence, dinlence ve spor hizmetleri",Recreational and sporting services,094,0946,2018
+09461,5,Eğlence ve dinlence hizmetleri,Recreational and leisure services,0946,09461,2018
+0946103,7,Hobi ve eğlence hizmetleri,Recreation and hobby services,09461,09461,2018
+09462,5,Spor faaliyetlerine katılım,Services associated with the practice of sports,0946,09462,2018
+0946201,7,"Sportif tesislere yapılan ödemeler (üyelik, kiralama vb.)","Payments for sports facilities (membership, rental, etc.)",09462,09462,2018
+0946203,7,Spor amaçlı kurs ücretleri,Sports training fee,09462,09462,2018
+0947,4,Şans oyunları,Games of chance,094,0947,2018
+09470,5,Şans oyunları,Games of chance,0947,09470,2018
+0947001,7,Şans oyunları,Games of chance,09470,09470,2018
+096,3,Kültürel hizmetler,Cultural services,09,096,2018
+0961,4,"Sinema, tiyatro ve konser salonlarında verilen hizmetler","Services provided by cinemas, theatres and concert venues",096,0961,2018
+09610,5,"Sinema, tiyatro ve konser salonlarında verilen hizmetler","Services provided by cinemas, theatres and concert venues",0961,09610,2018
+0961001,7,Sinema bileti,Cinema ticket,09610,09610,2018
+0961002,7,Tiyatro bileti,Theatre ticket,09610,09610,2018
+0969,4,Diğer kültürel hizmetler,Other cultural services,096,0969,2018
+09690,5,Diğer kültürel hizmetler,Other cultural services,0969,09690,2018
+0969006,7,"Düğün, nişan vb. toplantılar için salon kirası","Event hall rental for wedding, engagement, and other events",09690,09690,2018
+097,3,"Gazete, kitap ve kırtasiye malzemeleri","Newspapers, books and stationery",09,097,2018
+0971,4,Kitaplar,Books,097,0971,2018
+09711,5,Eğitsel kitaplar ve ders kitapları,Educational books and textbooks,0971,09711,2018
+0971102,7,Test kitapları,Test books,09711,09711,2018
+0971103,7,Ders kitapları,Textbooks,09711,09711,2018
+09719,5,Diğer kitaplar,Other books,0971,09719,2018
+0971901,7,Çocuk kitapları,Children's books,09719,09719,2018
+0971902,7,Diğer kitaplar,Other books,09719,09719,2018
+0974,4,Kırtasiye ve çizim malzemeleri,Stationery and drawing materials,097,0974,2018
+09740,5,Kırtasiye ve çizim malzemeleri,Stationery and drawing materials,0974,09740,2018
+0974001,7,Okul defterleri,School notebooks,09740,09740,2018
+0974003,7,Kalemler,Pens and pencils,09740,09740,2018
+0974004,7,Resim boyaları,Paintings for paints,09740,09740,2018
+0974005,7,Yazım ve çizim kağıtları,Writing and drawing paper,09740,09740,2018
+0974009,7,Diğer kırtasiye malzemeleri,Other stationery items,09740,09740,2018
+098,3,Paket turlar ve tatiller,Package holidays,09,098,2018
+0980,4,Paket turlar ve tatiller,Package holidays,098,0980,2018
+09800,5,Paket turlar ve tatiller,Package holidays,0980,09800,2018
+0980002,7,Yurt içi hafta sonu turları,Domestic weekend package tours,09800,09800,2018
+0980003,7,Yurt içi diğer turlar,Other domestic package tours,09800,09800,2018
+0980006,7,Yurt dışı turlar,Package tours abroad,09800,09800,2018
+0980008,7,Umre ücreti (Diyanet İşleri Başkanlığı),Umrah package fee (Presidency of Religious Affairs of Türkiye),09800,09800,2018
+0980009,7,Umre ücreti (acente),Umrah package fee (agency),09800,09800,2018
+10,2,Eğitim hizmetleri,Education services,,10,2018
+101,3,Okul öncesi ve temel eğitim (ilkokul),Early childhood and primary education,10,101,2018
+1010,4,Okul öncesi ve temel eğitim (ilkokul),Early childhood and primary education,101,1010,2018
+10101,5,Okul öncesi eğitim,Early childhood education,1010,10101,2018
+1010101,7,Anaokulu ücreti,Preschool fee,10101,10101,2018
+10102,5,İlkokul eğitimi (temel eğitim),Primary education,1010,10102,2018
+1010201,7,Özel ilkokul ücreti,Private primary school fee,10102,10102,2018
+102,3,Ortaöğretim eğitimi (ortaokul ve lise),Secondary education,10,102,2018
+1020,4,Ortaöğretim eğitimi (ortaokul ve lise),Secondary education,102,1020,2018
+10200,5,Ortaöğretim eğitimi (ortaokul ve lise),Secondary education,1020,10200,2018
+1020001,7,Özel ortaokul ücreti,Private lower secondary school fee,10200,10200,2018
+1020002,7,Özel lise ücreti,Private upper secondary school fee,10200,10200,2018
+104,3,Yükseköğretim eğitimi,Tertiary education,10,104,2018
+1040,4,Yükseköğretim eğitimi,Tertiary education,104,1040,2018
+10400,5,Yükseköğretim eğitimi,Tertiary education,1040,10400,2018
+1040001,7,Özel üniversite ücreti,Private university fee,10400,10400,2018
+1040002,7,Açıköğretim öğrenci katkı ücreti (ikinci üniversite),Student contribution fee for open education (second degree program),10400,10400,2018
+11,2,Lokantalar ve konaklama hizmetleri,Restaurants and accommodation services,,11,2018
+111,3,Yiyecek ve içecek sunum hizmetleri,Food and beverage serving services,11,111,2018
+1111,4,"Lokantalar, kafeler ve benzerleri","Restaurants, cafés and the like",111,1111,2018
+11111,5,"Lokantalar, kafeler ve benzerleri, tam sunum hizmeti verenler","Restaurants, cafés and the like – with full service",1111,11111,2018
+1111130,7,Çorbalar (hizmet sunulan yerlerde tüketilen),Soups (full-service restaurants),11111,11111,2018
+1111131,7,Sıcak yemekler (hizmet sunulan yerlerde tüketilen),Hot meals (full-service restaurants),11111,11111,2018
+1111132,7,Kebaplar (hizmet sunulan yerlerde tüketilen),Kebabs (full-service restaurants),11111,11111,2018
+1111133,7,Pideler (hizmet sunulan yerlerde tüketilen),Pide (full-service restaurants),11111,11111,2018
+1111135,7,Ekmekarası yiyecekler (hizmet sunulan yerlerde tüketilen),Sandwiches (full-service restaurants),11111,11111,2018
+1111144,7,Hamur tatlıları (hizmet sunulan yerlerde tüketilen),Desserts (full-service restaurants),11111,11111,2018
+1111148,7,Kahvaltı (hizmet sunulan yerlerde tüketilen),Breakfast (full-service restaurants),11111,11111,2018
+1111152,7,Sıcak içecekler (hizmet sunulan yerlerde tüketilen),Hot beverages (full-service restaurants),11111,11111,2018
+1111153,7,Soğuk içecekler/meşrubat (hizmet sunulan yerlerde tüketilen),Cold beverages (full-service restaurants),11111,11111,2018
+1111155,7,Ayran (hizmet sunulan yerlerde tüketilen),Ayran (full-service restaurants),11111,11111,2018
+1111156,7,Alkollü içecekler (hizmet sunulan yerlerde tüketilen),Alcoholic beverages (full-service restaurants),11111,11111,2018
+11112,5,"Lokantalar, kafeler ve benzerleri, sınırlı sunum hizmeti verenler","Restaurants, cafés and the like – with limited service",1111,11112,2018
+1111207,7,Çiğ köfte (hızlı hizmet sunulan yerlerde tüketilen),Çiğ köfte (limited-service restaurants),11112,11112,2018
+1111231,7,Pizza (hızlı hizmet sunulan yerlerde tüketilen),Pizza (limited-service restaurants),11112,11112,2018
+1111237,7,Hamburger (hızlı hizmet sunulan yerlerde tüketilen),Hamburger (limited-service restaurants),11112,11112,2018
+1112,4,"Kantinler, kafeteryalar ve yemekhaneler","Canteens, cafeterias and refectories",111,1112,2018
+11121,5,"Üniversitelerin, okulların ve kreşlerin kafeteryaları ve kantinleri","Canteens and cafeterias of universities, schools and kindergartens",1112,11121,2018
+1112108,7,Tost (kantinde satılan),Toast (canteens),11121,11121,2018
+1112113,7,Simit (kantinde satılan),Simit (canteens),11121,11121,2018
+1112120,7,Çay (kantinde satılan),Tea (canteens),11121,11121,2018
+112,3,Konaklama hizmetleri,Accommodation services,11,112,2018
+1120,4,Konaklama hizmetleri,Accommodation services,112,1120,2018
+11201,5,"Otel, motel, pansiyon ve benzeri yerlerdeki konaklama hizmetleri","Hotels, motels, inns and similar accommodation services",1120,11201,2018
+1120101,7,Otel ücreti,Hotel accommodation fee,11201,11201,2018
+11203,5,"Yatılı okullar, üniversiteler ve diğer eğitim kurumlarındaki konaklama hizmetleri","Accommodation services of boarding schools, universities and other educational establishments",1120,11203,2018
+1120301,7,Yurt ücreti (üniversite-özel),Private dormitory fee (university),11203,11203,2018
+1120398,7,Yurt ücreti (üniversite-devlet),Public dormitory fee (university),11203,11203,2018
+12,2,Sigorta ve finansal hizmetler,Insurance and financial services,,12,2018
+121,3,Sigorta,Insurance,12,121,2018
+1212,4,Sağlık sigortası,Insurance connected with health,121,1212,2018
+12120,5,Sağlık sigortası,Insurance connected with health,1212,12120,2018
+1212098,7,Sağlık sigortası,Health insurance,12120,12120,2018
+1213,4,Konut sigortası,Insurance connected with dwellings,121,1213,2018
+12130,5,Konut sigortası,Insurance connected with dwellings,1213,12130,2018
+1213001,7,Konut sigortası (yangın ve diğer afetler),Home insurance (fire and hazards),12130,12130,2018
+1213002,7,Zorunlu deprem sigortası (dask),Compulsory earthquake insurance,12130,12130,2018
+1214,4,Taşımacılık sigortası,Insurance connected with transport,121,1214,2018
+12141,5,Özel taşımacılık sigortası,Personal transport insurance,1214,12141,2018
+1214101,7,Kasko ve zorunlu trafik sigortası,Motor vehicle insurance,12141,12141,2018
+122,3,Finansal hizmetler,Financial services,12,122,2018
+1222,4,Mevduat kabul eden kuruluşlara yapılan doğrudan ödemeler,Explicit charges by deposit-taking corporations,122,1222,2018
+12220,5,Mevduat kabul eden kuruluşlara yapılan doğrudan ödemeler,Explicit charges by deposit-taking corporations,1222,12220,2018
+1222001,7,Diğer bankacılık hizmet ücretleri,Other banking service fees,12220,12220,2018
+1222002,7,Kredi kartı yıllık aidatı,Credit card annual fee,12220,12220,2018
+1229,4,Diğer finansal hizmetler,Other financial services,122,1229,2018
+12291,5,Havale ücretleri,Remittances fees,1229,12291,2018
+1229101,7,Para transfer ücretleri,Money transfer fee,12291,12291,2018
+13,2,"Kişisel bakım, sosyal koruma ve çeşitli mal ve hizmetler","Personal care, social protection and miscellaneous goods and services",,13,2018
+131,3,Kişisel bakım,Personal care,13,131,2018
+1311,4,Kişisel bakıma yönelik elektrikli aletler,Electric appliances for personal care,131,1311,2018
+13111,5,Kişisel bakıma yönelik elektrikli aletler,Purchase of electric appliances for personal care,1311,13111,2018
+1311101,7,Elektrikli tıraş makinesi,Electric shaver,13111,13111,2018
+1311103,7,Elektrikli saç bakım aletleri,Electric hair care devices,13111,13111,2018
+1311104,7,Diğer elektrikli kişisel bakım aletleri,Other personal care appliances,13111,13111,2018
+1312,4,"Kişisel bakıma yönelik diğer aletler, malzemeler ve ürünler","Other appliances, articles and products for personal care",131,1312,2018
+13120,5,"Kişisel bakıma yönelik diğer aletler, malzemeler ve ürünler","Other appliances, articles and products for personal care",1312,13120,2018
+1312001,7,Tıraş bıçağı,Razor blade,13120,13120,2018
+1312002,7,Diş fırçası,Toothbrush,13120,13120,2018
+1312016,7,Diş macunu,Toothpaste,13120,13120,2018
+1312017,7,El sabunu (katı ve sıvı),Hand soap,13120,13120,2018
+1312018,7,Banyo sabunu,Bath soap,13120,13120,2018
+1312019,7,Parfüm,Perfume,13120,13120,2018
+1312020,7,Deodorant,Deodorant,13120,13120,2018
+1312021,7,Kolonya,Cologne,13120,13120,2018
+1312022,7,Diğer kişisel bakım ürünleri,Other personal care products,13120,13120,2018
+1312023,7,Makyaj malzemeleri,Cosmetics,13120,13120,2018
+1312024,7,Güneş kremi,Sunscreen,13120,13120,2018
+1312025,7,Saç bakım ürünleri,Hair care products,13120,13120,2018
+1312026,7,Tuvalet kağıdı,Toilet paper,13120,13120,2018
+1312027,7,Diğer kağıt ürünleri,Other paper products,13120,13120,2018
+1312030,7,Hijyenik kadın bağı,Sanitary pads,13120,13120,2018
+1313,4,Kuaför salonları ve kişisel bakım merkezleri,Hairdressing salons and personal grooming establishments,131,1313,2018
+13131,5,Kuaförlük hizmetleri,Hairdressing,1313,13131,2018
+1313101,7,Erkek berberi hizmetleri,Men’s barber service,13131,13131,2018
+1313102,7,Kadın kuaförü hizmetleri,Women’s hairdresser service,13131,13131,2018
+13132,5,Kişisel bakım hizmetleri,Personal grooming treatments,1313,13132,2018
+1313202,7,Kişisel bakım hizmetleri (kadın için),Personal care services (for woman),13132,13132,2018
+132,3,Diğer kişisel eşyalar,Other personal effects,13,132,2018
+1321,4,Mücevherat ve kol saatleri,Jewellery and watches,132,1321,2018
+13211,5,Mücevherat ve kol saatleri,Purchase of jewellery and watches,1321,13211,2018
+1321101,7,Mücevher (altın),Jewellery (gold),13211,13211,2018
+1321105,7,Kol saati,Wristwatch,13211,13211,2018
+1329,4,Başka yerde sınıflandırılmamış diğer kişisel eşyalar,Other personal effects n.e.c.,132,1329,2018
+13291,5,"Başka yerde sınıflandırılmamış seyahat eşyaları, bebekler için malzemeler ve diğer kişisel eşyalar","Travel goods, baby articles and other personal effects n.e.c.",1329,13291,2018
+1329101,7,Seyahat eşyaları,Travel goods,13291,13291,2018
+1329104,7,Kadın çantası,Women’s handbag,13291,13291,2018
+1329106,7,Okul çantası,School bag,13291,13291,2018
+1329111,7,Güneş gözlükleri,Sunglasses,13291,13291,2018
+1329114,7,Bebek arabası,Baby stroller,13291,13291,2018
+1329129,7,Bebek bezi,Baby diapers,13291,13291,2018
+133,3,Sosyal koruma,Social protection,13,133,2018
+1330,4,Sosyal koruma,Social protection,133,1330,2018
+13301,5,Çocuk bakım hizmetleri,Childcare services,1330,13301,2018
+1330101,7,Kreş ve gündüz bakım hizmeti,Daycare and nursery services,13301,13301,2018
+139,3,Diğer hizmetler,Other services,13,139,2018
+1390,4,Diğer hizmetler,Other services,139,1390,2018
+13902,5,Dini hizmetler,Religious services,1390,13902,2018
+1390208,7,Hac ücreti (Diyanet İşleri Başkanlığı paket fiyatı),Hajj package fee (Presidency of Religious Affairs of Türkiye),13902,13902,2018
+13909,5,Başka yerde sınıflandırılmamış diğer hizmetler,Other services n.e.c.,1390,13909,2018
+1390901,7,Noter ücreti,Notary fee,13909,13909,2018
+1390902,7,Otomobil ekspertiz ücreti,Vehicle inspection and expertise fee,13909,13909,2018
+1390903,7,Hukuki hizmetler,Legal services,13909,13909,2018
+1390906,7,Diğer hizmetler için ödemeler,Other miscellaneous services,13909,13909,2018
