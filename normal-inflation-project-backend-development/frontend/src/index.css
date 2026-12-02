@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --color-background: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-border: #e2e7ee;
+  --color-border-strong: #cfd7e2;
+
+  --color-navy: #0b1f3a;
+  --color-navy-soft: #16305a;
+  --color-ink: #0f1c2e;
+  --color-muted: #5b6b80;
+  --color-subtle: #8a98ab;
+
+  --color-accent: #2453c4;
+  --color-accent-soft: #e8eefb;
+
+  --color-up: #b42318;
+  --color-up-soft: #fdecea;
+  --color-down: #12784a;
+  --color-down-soft: #e6f4ed;
+  --color-warn: #a15c07;
+  --color-warn-soft: #fdf3e2;
+
+  --shadow-card: 0 1px 2px rgb(15 28 46 / 0.04), 0 1px 3px rgb(15 28 46 / 0.04);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  body {
+    @apply bg-background font-sans text-ink;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.recharts-wrapper :focus {
+  outline: none;
+}

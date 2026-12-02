@@ -1,0 +1,11 @@
+product_key,product_name,coicop_code,price,obs_date,source,unit,currency
+B1,Rice,01,10,2026-10-01,shop,kg,TRY
+B1,Rice,01,12,2026-11-01,shop,kg,TRY
+B2,Pasta,01,5,2026-10-01,shop,kg,TRY
+B2,Pasta,01,,2026-11-01,shop,kg,TRY
+B3,Oil,01,0,2026-10-01,shop,L,TRY
+B3,Oil,01,20,2026-11-01,shop,L,TRY
+B4,Water,01,-1,2026-10-01,shop,L,TRY
+B5,Juice,01,n/a,2026-10-01,shop,L,TRY
+B6,Tea,01,20,2026-10-01,shop,kg,EUR
+B7,Coffee,01,20,2026-10-01,shop,unknown,TRY
