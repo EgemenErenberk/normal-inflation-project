@@ -1,0 +1,5 @@
+group,subgroup,item,index,weight_within_subgroup,subgroup_weight_within_group,group_weight
+01,011,0111,110,0.5,0.75,0.6
+01,011,0112,90,0.5,0.75,0.6
+01,012,0121,120,1,0.25,0.6
+07,071,0711,95,1,1,0.4
