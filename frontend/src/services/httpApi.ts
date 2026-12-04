@@ -1,8 +1,6 @@
-import type { DateRange } from '@/types'
 import { apiGet } from './apiClient'
 import type { InflationApi } from './types'
-
-const rangeParams = (range: DateRange) => ({ start: range.start, end: range.end })
+import { getLiveCategories, getLiveCategory, getLiveSummary, getLiveTrend } from './liveInflation'
 
 /**
  * FastAPI implementation. Endpoint paths are the agreed contract;
@@ -10,21 +8,24 @@ const rangeParams = (range: DateRange) => ({ start: range.start, end: range.end 
  */
 export const httpApi: InflationApi = {
   getMeta: () => apiGet('/meta'),
-  getSummary: (range) => apiGet('/inflation/summary', rangeParams(range)),
-  getTrend: (range) => apiGet('/inflation/trend', rangeParams(range)),
-  getCategories: (range) => apiGet('/categories', rangeParams(range)),
-  getCategory: (code, range) => apiGet(`/categories/${code}`, rangeParams(range)),
+  getSummary: getLiveSummary,
+  getTrend: getLiveTrend,
+  getCategories: getLiveCategories,
+  getCategory: getLiveCategory,
   getRetailers: () => apiGet('/retailers'),
   getCities: () => apiGet('/cities'),
-  getPrices: ({ range, retailerId, categoryCode, city, search }) =>
+  getPrices: ({ range, retailerId, categoryCode, city, search, limit, offset }) =>
     apiGet('/prices', {
-      ...rangeParams(range),
+      start: range.start,
+      end: range.end,
       retailer_id: retailerId,
       category: categoryCode,
       city,
       q: search,
+      limit,
+      offset,
     }),
   getProductHistory: (productId, range) =>
-    apiGet(`/products/${encodeURIComponent(productId)}/history`, rangeParams(range)),
+    apiGet(`/products/${encodeURIComponent(productId)}/history`, { start: range.start, end: range.end }),
   getDataSources: () => apiGet('/sources'),
 }

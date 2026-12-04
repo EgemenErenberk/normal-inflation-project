@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Info } from 'lucide-react'
+import { isUsingMockData } from '@/services'
 
 export function PageIntro({ title, description, actions }: { title: string; description: ReactNode; actions?: ReactNode }) {
   return (
@@ -14,6 +15,7 @@ export function PageIntro({ title, description, actions }: { title: string; desc
 }
 
 export function DemoNotice() {
+  if (!isUsingMockData) return null
   return (
     <div className="flex items-start gap-2.5 rounded-lg border border-warn/20 bg-warn-soft px-4 py-2.5 text-xs text-warn">
       <Info className="mt-px size-4 shrink-0" aria-hidden="true" />

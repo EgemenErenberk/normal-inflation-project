@@ -12,8 +12,9 @@ export function TrendSection() {
   const { data, error, isLoading, mutate } = useTrend()
   const { preset } = useDateRange()
 
-  const peak = data?.length ? data.reduce((a, b) => (b[metric] > a[metric] ? b : a)) : null
-  const low = data?.length ? data.reduce((a, b) => (b[metric] < a[metric] ? b : a)) : null
+  const points = (data ?? []).flatMap((point) => point[metric] === null ? [] : [{ period: point.period, value: point[metric] }])
+  const peak = points.length ? points.reduce((a, b) => (b.value > a.value ? b : a)) : null
+  const low = points.length ? points.reduce((a, b) => (b.value < a.value ? b : a)) : null
 
   return (
     <Card>
@@ -38,8 +39,10 @@ export function TrendSection() {
           <ErrorState error={error} onRetry={() => mutate()} />
         ) : isLoading || !data ? (
           <Skeleton className="h-[340px] w-full" />
-        ) : data.length === 0 ? (
-          <EmptyState title="Seçilen aralıkta veri yok" description="Farklı bir tarih aralığı seçin." />
+        ) : points.length === 0 ? (
+          <EmptyState title="— · Seçilen ölçüt için sonuç yok" description={metric === 'annual'
+            ? 'Karşılaştırılabilir 12 ay önceki değer bulunmuyor.'
+            : 'Seçilen dönem için genel endeks sonucu yok. Kategori grafikleri Kategori Analizi’nde erişilebilir.'} />
         ) : (
           <>
             <InflationTrendChart data={data} metric={metric} />
@@ -48,13 +51,13 @@ export function TrendSection() {
                 <div>
                   <dt className="text-subtle">En yüksek</dt>
                   <dd className="num mt-0.5 font-medium text-ink">
-                    {formatPercent(peak[metric])} <span className="text-subtle">({formatPeriod(peak.period)})</span>
+                    {formatPercent(peak.value)} <span className="text-subtle">({formatPeriod(peak.period)})</span>
                   </dd>
                 </div>
                 <div>
                   <dt className="text-subtle">En düşük</dt>
                   <dd className="num mt-0.5 font-medium text-ink">
-                    {formatPercent(low[metric])} <span className="text-subtle">({formatPeriod(low.period)})</span>
+                    {formatPercent(low.value)} <span className="text-subtle">({formatPeriod(low.period)})</span>
                   </dd>
                 </div>
                 <div>
@@ -63,7 +66,7 @@ export function TrendSection() {
                 </div>
                 <div>
                   <dt className="text-subtle">Gözlem</dt>
-                  <dd className="num mt-0.5 font-medium text-ink">{data.length} ay</dd>
+                  <dd className="num mt-0.5 font-medium text-ink">{points.length} ay</dd>
                 </div>
               </dl>
             )}

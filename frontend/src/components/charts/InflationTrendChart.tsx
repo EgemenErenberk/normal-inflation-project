@@ -20,8 +20,8 @@ interface InflationTrendChartProps {
 export function InflationTrendChart({ data, metric, height = 340 }: InflationTrendChartProps) {
   const isPercent = metric !== 'index'
   const formatValue = (v: number) => (isPercent ? formatPercent(v) : formatNumber(v, 1))
-  const tickInterval = Math.max(0, Math.ceil(data.length / 8) - 1)
-  const average = data.length ? data.reduce((s, p) => s + p[metric], 0) / data.length : 0
+  const values = data.flatMap((point) => point[metric] === null ? [] : [point[metric]])
+  const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
 
   return (
     <div style={{ height }} className="w-full">
@@ -31,7 +31,7 @@ export function InflationTrendChart({ data, metric, height = 340 }: InflationTre
           <XAxis
             dataKey="period"
             tickFormatter={(p: string) => formatPeriod(p)}
-            interval={tickInterval}
+            minTickGap={24}
             tick={axisTickStyle}
             tickLine={false}
             axisLine={{ stroke: CHART_COLORS.grid }}
@@ -45,7 +45,7 @@ export function InflationTrendChart({ data, metric, height = 340 }: InflationTre
             tickLine={false}
             axisLine={false}
             width={56}
-            domain={metric === 'monthly' ? [0, 'auto'] : ['auto', 'auto']}
+            domain={metric === 'monthly' ? [(min: number) => Math.min(0, min), (max: number) => Math.max(0, max)] : ['auto', 'auto']}
             label={{
               value: isPercent ? 'Değişim (%)' : 'Endeks (baz = 100)',
               angle: -90,
@@ -72,12 +72,12 @@ export function InflationTrendChart({ data, metric, height = 340 }: InflationTre
               )
             }}
           />
-          <ReferenceLine
+          {average !== null && <ReferenceLine
             y={average}
             stroke={CHART_COLORS.axis}
             strokeDasharray="4 4"
             label={{ value: `Ort. ${formatValue(average)}`, position: 'insideTopRight', fontSize: 10, fill: CHART_COLORS.axis }}
-          />
+          />}
           {metric === 'monthly' ? (
             <Bar dataKey="monthly" name="Aylık" fill={CHART_COLORS.navy} radius={[3, 3, 0, 0]} maxBarSize={28} />
           ) : (
@@ -86,7 +86,8 @@ export function InflationTrendChart({ data, metric, height = 340 }: InflationTre
               dataKey={metric}
               stroke={CHART_COLORS.navy}
               strokeWidth={2}
-              dot={false}
+              connectNulls={false}
+              dot={values.length === 1 || values.length < data.length ? { r: 3 } : false}
               activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
             />
           )}

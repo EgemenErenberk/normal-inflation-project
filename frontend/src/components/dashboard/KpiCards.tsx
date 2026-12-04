@@ -8,12 +8,14 @@ import { ChangeBadge, changeTone } from '@/components/ui/ChangeBadge'
 import { DemoBadge } from '@/components/ui/Controls'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { ErrorState, Skeleton } from '@/components/ui/States'
+import { CoverageDetails } from './CoverageDetails'
 
 const ICONS: Record<KpiMetric['id'], LucideIcon> = {
   cumulative: TrendingUp,
   monthly: CalendarRange,
   annual: Activity,
   'tracked-products': Package,
+  index: TrendingUp,
 }
 
 const TONE_COLORS = {
@@ -22,10 +24,10 @@ const TONE_COLORS = {
   neutral: 'var(--color-navy)',
 }
 
-function KpiCard({ metric }: { metric: KpiMetric }) {
+function KpiCard({ metric, demo }: { metric: KpiMetric; demo: boolean }) {
   const Icon = ICONS[metric.id]
   const tone = metric.change === null ? 'neutral' : changeTone(metric.change, metric.higherIsWorse)
-  const value = metric.unit === 'percent' ? formatPercent(metric.value) : formatNumber(metric.value)
+  const value = metric.unit === 'percent' ? formatPercent(metric.value) : formatNumber(metric.value, metric.id === 'index' ? 2 : 0)
 
   return (
     <Card className="flex flex-col gap-4 p-5">
@@ -36,7 +38,7 @@ function KpiCard({ metric }: { metric: KpiMetric }) {
           </span>
           <h3 className="text-xs font-medium text-muted">{metric.label}</h3>
         </div>
-        <DemoBadge />
+        {demo && <DemoBadge />}
       </div>
 
       <div className="flex items-end justify-between gap-3">
@@ -67,8 +69,8 @@ export function KpiCards() {
         </h2>
         {data && range && (
           <p className="text-xs text-muted">
-            Referans dönem: <span className="font-medium text-ink">{formatPeriod(data.asOf, 'long')}</span>
-            {' · '}Aralık: <span className="num">{formatPeriod(range.start)} – {formatPeriod(range.end)}</span>
+            {data.asOf && <>Referans dönem: <span className="font-medium text-ink">{formatPeriod(data.asOf, 'long')}</span>{' · '}</>}
+            Aralık: <span className="num">{formatPeriod(range.start)} – {formatPeriod(range.end)}</span>
           </p>
         )}
       </div>
@@ -78,7 +80,7 @@ export function KpiCards() {
           <ErrorState error={error} onRetry={() => mutate()} />
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className={`grid gap-4 sm:grid-cols-2 ${data?.isDemo ? 'xl:grid-cols-4' : 'lg:grid-cols-3 xl:grid-cols-5'}`}>
           {isLoading || !data
             ? Array.from({ length: 4 }, (_, i) => (
                 <Card key={i} className="flex flex-col gap-4 p-5">
@@ -87,9 +89,10 @@ export function KpiCards() {
                   <Skeleton className="h-4 w-40" />
                 </Card>
               ))
-            : data.metrics.map((m) => <KpiCard key={m.id} metric={m} />)}
+            : data.metrics.map((m) => <KpiCard key={m.id} metric={m} demo={data.isDemo} />)}
         </div>
       )}
+      {data?.coverage && <CoverageDetails coverage={data.coverage} />}
     </section>
   )
 }

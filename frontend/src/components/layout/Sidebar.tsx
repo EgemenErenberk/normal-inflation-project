@@ -12,7 +12,7 @@ interface SidebarProps {
 }
 
 export function SidebarContent({ onNavigate, onClose }: SidebarProps) {
-  const { meta } = useDateRange()
+  const { meta, metaError } = useDateRange()
 
   return (
     <div className="flex h-full flex-col bg-navy text-white">
@@ -67,18 +67,18 @@ export function SidebarContent({ onNavigate, onClose }: SidebarProps) {
 
       <div className="m-3 rounded-lg border border-white/10 bg-white/5 p-3">
         <div className="flex items-center gap-2">
-          <span className="relative flex size-2">
+          {meta && !metaError && <span className="relative flex size-2">
             <span className="absolute inline-flex size-full rounded-full bg-emerald-400 opacity-60" />
             <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
-          </span>
-          <p className="text-xs font-medium text-white">Veri akışı aktif</p>
+          </span>}
+          <p className="text-xs font-medium text-white">{metaError ? 'API erişilemiyor' : meta ? 'Veri erişilebilir' : 'Bağlanıyor…'}</p>
         </div>
         <p className="mt-1 text-[11px] leading-relaxed text-white/55">
-          {meta ? `Veriler ${formatPeriod(meta.dataThrough, 'long')} dönemine kadar` : 'Yükleniyor…'}
+          {metaError ? 'Bağlantıyı tekrar deneyin.' : meta ? `Veriler ${formatPeriod(meta.dataThrough, 'long')} dönemine kadar` : 'Yükleniyor…'}
         </p>
-        <p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-amber-300/90">
+        {meta?.isDemo && <p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-amber-300/90">
           Gösterim amaçlı demo veri
-        </p>
+        </p>}
       </div>
     </div>
   )

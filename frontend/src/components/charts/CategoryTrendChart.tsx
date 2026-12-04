@@ -2,12 +2,13 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import type { InflationPoint } from '@/types'
 import { formatNumber, formatPercent, formatPeriod } from '@/lib/format'
 import { CHART_COLORS, ChartLegend, ChartTooltip, axisTickStyle } from './ChartTooltip'
+import type { TrendMetric } from './InflationTrendChart'
 
 interface CategoryTrendChartProps {
   category: InflationPoint[]
   headline: InflationPoint[]
   categoryLabel: string
-  metric: 'annual' | 'monthly'
+  metric: TrendMetric
 }
 
 export function CategoryTrendChart({ category, headline, categoryLabel, metric }: CategoryTrendChartProps) {
@@ -17,7 +18,14 @@ export function CategoryTrendChart({ category, headline, categoryLabel, metric }
     category: p[metric],
     headline: headlineByPeriod.get(p.period) ?? null,
   }))
-  const tickInterval = Math.max(0, Math.ceil(data.length / 7) - 1)
+  const formatValue = metric === 'index' ? (value: number | null) => formatNumber(value, 2) : formatPercent
+  const categoryCount = data.filter((row) => row.category !== null).length
+  const headlineCount = data.filter((row) => row.headline !== null).length
+  if (!categoryCount && !headlineCount) {
+    return <p className="rounded-lg bg-surface-muted p-4 text-sm text-muted">— · {metric === 'annual'
+      ? 'Karşılaştırılabilir 12 ay önceki değer bulunmuyor.'
+      : 'Seçilen dönemde karşılaştırılabilir değer bulunmuyor.'}</p>
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -27,21 +35,21 @@ export function CategoryTrendChart({ category, headline, categoryLabel, metric }
           { label: 'Genel enflasyon', color: CHART_COLORS.navy, dashed: true },
         ]}
       />
-      <div className="h-72 w-full">
+      <div className="h-72 min-w-0 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
             <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} />
             <XAxis
               dataKey="period"
               tickFormatter={(p: string) => formatPeriod(p)}
-              interval={tickInterval}
+              minTickGap={24}
               tick={axisTickStyle}
               tickLine={false}
               axisLine={{ stroke: CHART_COLORS.grid }}
               tickMargin={8}
             />
             <YAxis
-              tickFormatter={(v: number) => `%${formatNumber(v, metric === 'monthly' ? 1 : 0)}`}
+              tickFormatter={(value: number) => formatValue(value)}
               tick={axisTickStyle}
               tickLine={false}
               axisLine={false}
@@ -57,10 +65,8 @@ export function CategoryTrendChart({ category, headline, categoryLabel, metric }
                     active={active}
                     title={formatPeriod(row.period, 'long')}
                     rows={[
-                      { label: categoryLabel, value: formatPercent(row.category), color: CHART_COLORS.accent },
-                      ...(row.headline !== null
-                        ? [{ label: 'Genel', value: formatPercent(row.headline), color: CHART_COLORS.navy }]
-                        : []),
+                      { label: categoryLabel, value: formatValue(row.category), color: CHART_COLORS.accent },
+                      { label: 'Genel', value: formatValue(row.headline), color: CHART_COLORS.navy },
                     ]}
                   />
                 )
@@ -72,7 +78,8 @@ export function CategoryTrendChart({ category, headline, categoryLabel, metric }
               stroke={CHART_COLORS.navy}
               strokeWidth={1.5}
               strokeDasharray="5 4"
-              dot={false}
+              connectNulls={false}
+              dot={headlineCount === 1 || headlineCount < data.length ? { r: 3 } : false}
               activeDot={{ r: 3 }}
             />
             <Line
@@ -80,7 +87,8 @@ export function CategoryTrendChart({ category, headline, categoryLabel, metric }
               dataKey="category"
               stroke={CHART_COLORS.accent}
               strokeWidth={2}
-              dot={false}
+              connectNulls={false}
+              dot={categoryCount === 1 || categoryCount < data.length ? { r: 3 } : false}
               activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
             />
           </LineChart>

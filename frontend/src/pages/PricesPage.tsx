@@ -4,6 +4,9 @@ import { Search, X } from 'lucide-react'
 import type { CoicopCode, ProductPrice } from '@/types'
 import { usePrices, useProductHistory, useRetailers } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
+import { isUsingMockData } from '@/services'
+import { useDateRange } from '@/context/DateRangeContext'
+import { useCategoryReference } from './LiveInflationPage'
 import { COICOP_CATEGORIES } from '@/mocks/categories'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -104,9 +107,12 @@ export function PricesPage() {
     search: params.get('q') ?? undefined,
   }
 
+  const { range } = useDateRange()
+  const categories = useCategoryReference(!isUsingMockData)
+  const categoryOptions = isUsingMockData ? COICOP_CATEGORIES : (categories.data ?? [])
   const { data: retailers } = useRetailers()
-  const { data, error, isLoading, isValidating, mutate } = usePrices(filters)
-  const { sorted, sort, toggle } = useSortable<ProductPrice, SortKey>(data, ACCESSORS, { key: 'change', direction: 'desc' })
+  const { data, error, isLoading, isValidating, mutate } = usePrices({ ...filters, ...(!isUsingMockData && { limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE }) })
+  const { sorted, sort, toggle } = useSortable<ProductPrice, SortKey>(isUsingMockData ? data : data?.slice(0, PAGE_SIZE), ACCESSORS, { key: 'change', direction: 'desc' })
 
   useEffect(() => {
     setSearchInput(params.get('q') ?? '')
@@ -114,7 +120,7 @@ export function PricesPage() {
 
   useEffect(() => {
     setPage(0)
-  }, [filters.retailerId, filters.categoryCode, filters.search, sort.key, sort.direction])
+  }, [filters.retailerId, filters.categoryCode, filters.search, range?.start, range?.end, sort.key, sort.direction])
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -133,15 +139,17 @@ export function PricesPage() {
 
   const hasFilters = Boolean(filters.retailerId || filters.categoryCode || filters.search)
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
-  const visible = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const visible = isUsingMockData ? sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : sorted
+  const hasNext = isUsingMockData ? page < pageCount - 1 : (data?.length ?? 0) > PAGE_SIZE && (page + 1) * PAGE_SIZE <= 10000
 
   return (
     <div className="flex flex-col gap-6">
       <PageIntro
         title="Fiyat Analizi"
-        description="Ürün kimliği (ID) ve COICOP alt sınıf kodu bazında izlenen fiyat gözlemleri. Ürün adı yalnızca yardımcı etikettir; endeks hesabı ürün ID'si üzerinden yapılır."
+        description="Fiyat değişimi, seçili dönemdeki ilk ve son gözlem arasındaki farktır. Sıralama mevcut sayfaya uygulanır."
       />
       <DemoNotice />
+      {categories.error && <ErrorState error={categories.error} onRetry={() => categories.mutate()} />}
 
       <Card>
         <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto] lg:items-end sm:p-5">
@@ -173,7 +181,7 @@ export function PricesPage() {
             value={filters.categoryCode ?? ''}
             onChange={(e) => updateParam('kategori', e.target.value)}
             placeholder="Tüm kategoriler"
-            options={COICOP_CATEGORIES.map((c) => ({ value: c.code, label: `${c.code} · ${c.shortName}` }))}
+            options={categoryOptions.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
           />
           <button
             type="button"
@@ -192,10 +200,10 @@ export function PricesPage() {
           <p aria-live="polite">
             {data ? (
               <>
-                <span className="num font-medium text-ink">{formatNumber(sorted.length)}</span> ürün gözlemi
+                <span className="num font-medium text-ink">{formatNumber(isUsingMockData ? sorted.length : visible.length)}</span> {isUsingMockData ? 'ürün gözlemi' : 'ürün bu sayfada'}
               </>
             ) : (
-              'Yükleniyor…'
+              error ? 'Fiyatlar yüklenemedi' : 'Yükleniyor…'
             )}
             {isValidating && data && <span className="ml-2 text-subtle">güncelleniyor…</span>}
           </p>
@@ -278,10 +286,10 @@ export function PricesPage() {
           </div>
         )}
 
-        {sorted.length > PAGE_SIZE && (
+        {(page > 0 || hasNext) && (
           <nav aria-label="Sayfalama" className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs sm:px-5">
             <p className="text-muted">
-              Sayfa <span className="num text-ink">{page + 1}</span> / <span className="num">{pageCount}</span>
+              Sayfa <span className="num text-ink">{page + 1}</span>{isUsingMockData && <> / <span className="num">{pageCount}</span></>}
             </p>
             <div className="flex gap-2">
               <button
@@ -294,7 +302,7 @@ export function PricesPage() {
               </button>
               <button
                 type="button"
-                disabled={page >= pageCount - 1}
+                disabled={!hasNext || isValidating}
                 onClick={() => setPage((p) => p + 1)}
                 className="rounded-lg border border-border px-3 py-1.5 font-medium text-navy hover:bg-surface-muted disabled:opacity-40"
               >

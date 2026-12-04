@@ -26,8 +26,10 @@ export const LAST_UPDATED = '2026-11-03T10:00:00+03:00'
 export const TRACKED_PRODUCT_COUNT = 48_312
 export const TRACKED_PRODUCT_COUNT_PREV = 47_085
 
-export function buildSeries(monthly: number[], start = SERIES_START): InflationPoint[] {
-  const points: InflationPoint[] = []
+type DemoPoint = InflationPoint & Record<'monthly' | 'annual' | 'index', number>
+
+export function buildSeries(monthly: number[], start = SERIES_START): DemoPoint[] {
+  const points: DemoPoint[] = []
   let index = 100
   monthly.forEach((m, i) => {
     index *= 1 + m / 100

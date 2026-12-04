@@ -26,6 +26,7 @@ interface DateRangeContextValue {
   range: DateRange | null
   meta: PlatformMeta | undefined
   metaError: unknown
+  retryMeta: () => void
 }
 
 const DateRangeContext = createContext<DateRangeContextValue | null>(null)
@@ -40,7 +41,9 @@ function resolveRange(preset: DateRangePreset, meta: PlatformMeta): DateRange {
 
 export function DateRangeProvider({ children }: { children: ReactNode }) {
   const [preset, setPreset] = useState<DateRangePreset>('1Y')
-  const { data: meta, error: metaError } = useSWR('meta', () => api.getMeta())
+  const { data: meta, error: metaError, mutate } = useSWR('meta', () => api.getMeta(), {
+    shouldRetryOnError: false,
+  })
 
   const value = useMemo<DateRangeContextValue>(
     () => ({
@@ -49,8 +52,9 @@ export function DateRangeProvider({ children }: { children: ReactNode }) {
       range: meta ? resolveRange(preset, meta) : null,
       meta,
       metaError,
+      retryMeta: () => { void mutate() },
     }),
-    [preset, meta, metaError],
+    [preset, meta, metaError, mutate],
   )
 
   return <DateRangeContext.Provider value={value}>{children}</DateRangeContext.Provider>

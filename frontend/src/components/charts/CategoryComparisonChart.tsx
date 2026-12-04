@@ -5,13 +5,19 @@ import { CHART_COLORS, ChartTooltip, axisTickStyle } from './ChartTooltip'
 
 interface CategoryComparisonChartProps {
   data: CategoryInflation[]
-  headline: number
+  headline: number | null
+  metric?: 'annual' | 'monthly' | 'weight'
   selected?: CoicopCode
   onSelect?: (code: CoicopCode) => void
 }
 
-export function CategoryComparisonChart({ data, headline, selected, onSelect }: CategoryComparisonChartProps) {
-  const sorted = [...data].sort((a, b) => b.annual - a.annual)
+export function CategoryComparisonChart({ data, headline, selected, onSelect, metric = 'annual' }: CategoryComparisonChartProps) {
+  const sorted = data.flatMap((row) => row[metric] === null ? [] : [{ ...row, value: row[metric] }])
+    .sort((a, b) => b.value - a.value)
+  const reference = metric === 'annual' ? headline : null
+  if (!sorted.length) return <p className="p-4 text-sm text-muted">— · {metric === 'annual'
+    ? 'Karşılaştırılabilir 12 ay önceki değer bulunmuyor. Ağırlıkları seçebilir veya tablodan bir grubu açabilirsin.'
+    : 'Seçilen dönemde aylık karşılaştırma bulunmuyor.'}</p>
   return (
     <div style={{ height: sorted.length * 30 + 48 }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -23,11 +29,13 @@ export function CategoryComparisonChart({ data, headline, selected, onSelect }: 
             tick={axisTickStyle}
             tickLine={false}
             axisLine={false}
-            label={{ value: 'Yıllık enflasyon (%)', position: 'insideBottom', offset: -12, fontSize: 11, fill: CHART_COLORS.axis }}
+            label={{ value: { annual: 'Yıllık değişim (%)', monthly: 'Aylık değişim (%)', weight: 'Sepet ağırlığı (%)' }[metric],
+              position: 'insideBottom', offset: -12, fontSize: 11, fill: CHART_COLORS.axis }}
           />
           <YAxis
             type="category"
             dataKey="shortName"
+            tickFormatter={(name: string) => name.length > 18 ? `${name.slice(0, 17)}…` : name}
             width={118}
             tick={{ fontSize: 11, fill: '#5b6b80' }}
             tickLine={false}
@@ -47,19 +55,21 @@ export function CategoryComparisonChart({ data, headline, selected, onSelect }: 
                     { label: 'Aylık', value: formatPercent(row.monthly), color: CHART_COLORS.accent },
                     { label: 'Ağırlık', value: formatPercent(row.weight), color: CHART_COLORS.muted },
                   ]}
-                  footer={row.annual > headline ? 'Genel enflasyonun üzerinde' : 'Genel enflasyonun altında'}
+                  footer={reference !== null && row.annual !== null && row.annual !== reference
+                    ? row.annual > reference ? 'Genel enflasyonun üzerinde' : 'Genel enflasyonun altında'
+                    : undefined}
                 />
               )
             }}
           />
-          <ReferenceLine
-            x={headline}
+          {reference !== null && <ReferenceLine
+            x={reference}
             stroke={CHART_COLORS.up}
             strokeDasharray="4 3"
-            label={{ value: `Genel ${formatPercent(headline, 1)}`, position: 'top', fontSize: 10, fill: CHART_COLORS.up }}
-          />
+            label={{ value: `Genel ${formatPercent(reference, 1)}`, position: 'top', fontSize: 10, fill: CHART_COLORS.up }}
+          />}
           <Bar
-            dataKey="annual"
+            dataKey="value"
             radius={[0, 3, 3, 0]}
             maxBarSize={16}
             onClick={(entry) => onSelect?.((entry as unknown as CategoryInflation).code)}
@@ -71,7 +81,7 @@ export function CategoryComparisonChart({ data, headline, selected, onSelect }: 
                 fill={
                   selected === row.code
                     ? CHART_COLORS.accent
-                    : row.annual > headline
+                    : reference !== null && row.annual !== null && row.annual > reference
                       ? CHART_COLORS.navy
                       : '#7d8ea6'
                 }

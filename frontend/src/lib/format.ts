@@ -15,12 +15,14 @@ function getNumberFormatter(min: number, max: number) {
   return formatter
 }
 
-export function formatNumber(value: number, digits = 0) {
+export function formatNumber(value: number | null | undefined, digits = 0) {
+  if (value == null) return '—'
   return getNumberFormatter(digits, digits).format(value)
 }
 
 /** Turkish convention puts the percent sign first: %2,45 */
-export function formatPercent(value: number, digits = 2) {
+export function formatPercent(value: number | null | undefined, digits = 2) {
+  if (value == null) return '—'
   const abs = getNumberFormatter(digits, digits).format(Math.abs(value))
   return `${value < 0 ? '−' : ''}%${abs}`
 }

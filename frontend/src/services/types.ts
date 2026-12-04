@@ -1,7 +1,6 @@
 import type {
   CategoryDetail,
   CategoryInflation,
-  CoicopCode,
   DataSource,
   DateRange,
   InflationPoint,
@@ -19,7 +18,7 @@ export interface InflationApi {
   getSummary(range: DateRange): Promise<InflationSummary>
   getTrend(range: DateRange): Promise<InflationPoint[]>
   getCategories(range: DateRange): Promise<CategoryInflation[]>
-  getCategory(code: CoicopCode, range: DateRange): Promise<CategoryDetail>
+  getCategory(code: string, range: DateRange): Promise<CategoryDetail>
   getRetailers(): Promise<Retailer[]>
   getCities(): Promise<string[]>
   getPrices(query: PriceQuery): Promise<ProductPrice[]>

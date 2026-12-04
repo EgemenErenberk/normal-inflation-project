@@ -311,6 +311,7 @@ def get_prices(
     city: Optional[str] = None,
     q: Optional[str] = None,
     limit: int = 200,
+    offset: int = 0,
 ) -> list[ProductPriceOut]:
     """Return bounded product-level prices and period changes matching filters."""
     if start and end:
@@ -355,7 +356,7 @@ def get_prices(
     else:
         target_schemas = list(ALL_SCHEMAS)
 
-    per_schema_cand_limit = max(30, ((limit * 2) + len(target_schemas) - 1) // len(target_schemas))
+    per_schema_cand_limit = offset + limit
     items: list[ProductPriceOut] = []
 
     for schema in target_schemas:
@@ -395,6 +396,13 @@ def get_prices(
                 SELECT p.id, p.category, p.source_id, p.product_name, p.pack_qty, p.pack_unit, p.coicop_code
                 FROM {safe_schema}.raw_products p
                 WHERE {where_sql}
+                  AND EXISTS (
+                      SELECT 1 FROM {safe_schema}.period_prices pp
+                      WHERE pp.raw_product_id = p.id AND pp.period_type = 'month'
+                        AND pp.period_start BETWEEN :start_date AND :end_date
+                        AND pp.avg_price > 0
+                  )
+                ORDER BY p.id
                 LIMIT :cand_limit
                 """
             ),
@@ -413,6 +421,7 @@ def get_prices(
                 WHERE period_type = 'month'
                   AND period_start BETWEEN :start_date AND :end_date
                   AND raw_product_id = ANY(:pids)
+                  AND avg_price > 0
                 ORDER BY raw_product_id, period_start
                 """
             ),
@@ -432,6 +441,9 @@ def get_prices(
             first_price = series[0][1]
             last_date, last_price = series[-1]
             if first_price <= 0:
+                continue
+            if offset:
+                offset -= 1
                 continue
             change_pct = round(((last_price - first_price) / first_price) * 100, 2)
             src = source_lookup.get(prod["source_id"], {})

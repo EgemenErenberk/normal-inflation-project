@@ -3,10 +3,13 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar, SidebarContent } from './Sidebar'
 import { Topbar } from './Topbar'
 import { findNavItem } from '@/config/navigation'
+import { useDateRange } from '@/context/DateRangeContext'
+import { ErrorState } from '@/components/ui/States'
 
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
+  const { metaError, retryMeta } = useDateRange()
 
   useEffect(() => {
     const item = findNavItem(location.pathname)
@@ -52,7 +55,7 @@ export function AppLayout() {
       <div className="lg:pl-64">
         <Topbar onOpenMenu={() => setMenuOpen(true)} />
         <main id="main-content" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
-          <Outlet />
+          {metaError ? <ErrorState error={metaError} onRetry={retryMeta} /> : <Outlet />}
         </main>
       </div>
     </div>

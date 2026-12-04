@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     DATABASE_PASSWORD: str = ""
     DATABASE_SSLMODE: str = "disable"
     CORS_ORIGINS: str = "http://localhost:3000"
+    BASKET_INDEX_PATH: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

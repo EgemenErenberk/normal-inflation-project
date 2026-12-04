@@ -1,7 +1,7 @@
 import useSWR from 'swr'
-import { api } from '@/services'
+import { api, isUsingMockData } from '@/services'
 import { useDateRange } from '@/context/DateRangeContext'
-import type { CoicopCode, PriceQuery } from '@/types'
+import type { PriceQuery } from '@/types'
 
 /**
  * Data hooks used by pages. Components never call the service directly,
@@ -23,7 +23,7 @@ export function useCategories() {
   return useSWR(range ? ['categories', range.start, range.end] : null, () => api.getCategories(range!))
 }
 
-export function useCategory(code: CoicopCode | undefined) {
+export function useCategory(code: string | undefined) {
   const { range } = useDateRange()
   return useSWR(range && code ? ['category', code, range.start, range.end] : null, () =>
     api.getCategory(code!, range!),
@@ -42,10 +42,10 @@ export function usePrices(filters: Omit<PriceQuery, 'range'>) {
   const { range } = useDateRange()
   return useSWR(
     range
-      ? ['prices', range.start, range.end, filters.retailerId, filters.categoryCode, filters.city, filters.search]
+      ? ['prices', range.start, range.end, filters.retailerId, filters.categoryCode, filters.city, filters.search, filters.limit, filters.offset]
       : null,
     () => api.getPrices({ ...filters, range: range! }),
-    { keepPreviousData: true },
+    { keepPreviousData: isUsingMockData },
   )
 }
 

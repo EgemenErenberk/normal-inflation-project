@@ -184,6 +184,14 @@ def read_days(files: list[tuple[date, Path]], divisions: set[str] | None = None)
         df = df[df["price"] > 0]
         raw_sub = df["sub_category_number"].astype(str)
         norm_txt = {v: normalise_item_code(v) for v in pd.unique(raw_sub)}
+        # Arabam supplies vehicle purchase listings, including some records
+        # whose database classifications describe the vehicle's fuel instead.
+        wrong_fuel = df["source_id"].eq("07_Transport/VehiclePrices/Arabam") & raw_sub.map(
+            {raw: code in {"0722101", "0722201"} for raw, code in norm_txt.items()}
+        )
+        if wrong_fuel.any():
+            log.warning("Excluded %d Arabam vehicle listings coded as motor fuel on %s", wrong_fuel.sum(), d)
+            df, raw_sub = df.loc[~wrong_fuel], raw_sub.loc[~wrong_fuel]
         if divisions is not None:
             keep = raw_sub.map({v: c[:2] in divisions for v, c in norm_txt.items()}).to_numpy(bool)
             df, raw_sub = df[keep], raw_sub[keep]
@@ -257,7 +265,7 @@ def build_keys(raw: pd.DataFrame, desc: pd.DataFrame, name_keys: np.ndarray,
     price = np.where(basis_unit, price / np.where(basis_unit, qty, 1.0), price)     # R16
     day = raw["day"].to_numpy().astype(np.int64)
 
-    # key code = (source, name key); hotel rows get the lead time in their name key (R19)
+    # Match within a source and COICOP item. Hotel names include the lead time (R19).
     nk = name_key_code[ncode].astype(np.int64)
     checkin = desc["checkin"].to_numpy()[ncode]
     hot = pd.notna(checkin)
@@ -269,8 +277,9 @@ def build_keys(raw: pd.DataFrame, desc: pd.DataFrame, name_keys: np.ndarray,
         nk[hot] = len(name_keys) + hcode
         extra = np.asarray(huniq, dtype=object)
     all_keys = np.concatenate([np.asarray(name_keys, dtype=object), extra])
-    pair = scode * (len(all_keys) + 1) + nk
-    key_code, key_pairs = pd.factorize(pair)
+    item_code = raw["sub_category_number"].cat.codes.to_numpy()
+    series = pd.MultiIndex.from_arrays([scode, item_code, nk])
+    key_code, key_pairs = pd.factorize(series)
 
     # R18: two sizes of one unit-price key on the same day -> keep sizes apart
     chk = pd.DataFrame({"k": key_code[basis_unit], "d": day[basis_unit], "q": qty[basis_unit]})

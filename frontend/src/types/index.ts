@@ -21,32 +21,41 @@ export interface DateRange {
 export interface InflationPoint {
   period: YearMonth
   /** Month-over-month change, % */
-  monthly: number
+  monthly: number | null
   /** Year-over-year change, % */
-  annual: number
+  annual: number | null
   /** Index level, base period = 100 */
-  index: number
+  index: number | null
+  coverage_pct?: number
+  missing_groups?: string[]
 }
 
 export interface KpiMetric {
-  id: 'cumulative' | 'monthly' | 'annual' | 'tracked-products'
+  id: 'cumulative' | 'monthly' | 'annual' | 'tracked-products' | 'index'
   label: string
-  value: number
+  value: number | null
   unit: 'percent' | 'count'
   /** Change versus the comparison period (percentage points for rates, % for counts) */
   change: number | null
   changeUnit: 'pp' | 'percent'
   comparisonLabel: string
-  trend: number[]
+  trend: (number | null)[]
   /** When true, an increase is unfavourable (e.g. inflation rates) */
   higherIsWorse: boolean
 }
 
 export interface InflationSummary {
-  asOf: YearMonth
-  lastUpdated: IsoDate
+  asOf: YearMonth | null
   isDemo: boolean
   metrics: KpiMetric[]
+  coverage?: InflationCoverage
+}
+
+export interface InflationCoverage {
+  basePeriod: YearMonth | null
+  period?: YearMonth
+  weight: number | null
+  missingGroups: string[]
 }
 
 export type CoicopCode =
@@ -62,18 +71,21 @@ export interface CoicopCategory {
 }
 
 export interface CategoryInflation extends CoicopCategory {
-  monthly: number
-  annual: number
+  monthly: number | null
+  annual: number | null
   /** Annual rate change vs previous month, percentage points */
-  annualChange: number
+  annualChange: number | null
   /** Contribution to headline annual inflation, percentage points */
-  contribution: number
-  trend: number[]
+  contribution: number | null
+  trend: (number | null)[]
 }
 
-export interface CategoryDetail extends CategoryInflation {
+export interface CategoryDetail extends Omit<CategoryInflation, 'code'> {
+  code: string
+  index?: number | null
+  coverage?: InflationCoverage
   series: InflationPoint[]
-  subcategories: { code: string; name: string; annual: number; weight: number }[]
+  subcategories: { code: string; name: string; annual: number | null; weight: number }[]
 }
 
 export interface Retailer {
@@ -117,6 +129,8 @@ export interface ProductHistory {
 }
 
 export interface PriceQuery {
+  limit?: number
+  offset?: number
   range: DateRange
   retailerId?: string
   categoryCode?: CoicopCode

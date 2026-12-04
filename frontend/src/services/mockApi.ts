@@ -29,11 +29,11 @@ function delay<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), env.mockLatencyMs))
 }
 
-function sliceRange(series: InflationPoint[], range: DateRange) {
+function sliceRange<T extends InflationPoint>(series: T[], range: DateRange) {
   return series.filter((p) => p.period >= range.start && p.period <= range.end)
 }
 
-function cumulative(points: InflationPoint[]) {
+function cumulative(points: { monthly: number }[]) {
   return round((points.reduce((acc, p) => acc * (1 + p.monthly / 100), 1) - 1) * 100, 2)
 }
 
@@ -140,8 +140,8 @@ export const mockApi: InflationApi = {
     if (!row) return Promise.reject(new Error('Kategori bulunamadı'))
     return delay({
       ...row,
-      series: sliceRange(categorySeries[code], range),
-      subcategories: getSubcategories(code, row.annual),
+      series: sliceRange(categorySeries[row.code], range),
+      subcategories: getSubcategories(row.code, row.annual ?? 0),
     })
   },
 

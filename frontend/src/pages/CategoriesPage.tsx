@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { CategoryInflation, CoicopCode } from '@/types'
 import { useCategories, useCategory, useSummary, useTrend } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
@@ -14,10 +14,13 @@ import { SortableHeader, tableHeadClass, tableRowClass } from '@/components/ui/T
 import { CategoryComparisonChart } from '@/components/charts/CategoryComparisonChart'
 import { CategoryTrendChart } from '@/components/charts/CategoryTrendChart'
 import { DemoNotice, PageIntro } from '@/components/layout/PageIntro'
+import { CoverageDetails } from '@/components/dashboard/CoverageDetails'
+import { isUsingMockData } from '@/services'
+import type { TrendMetric } from '@/components/charts/InflationTrendChart'
 
 type SortKey = 'code' | 'name' | 'weight' | 'monthly' | 'annual' | 'contribution'
 
-const ACCESSORS: Record<SortKey, (c: CategoryInflation) => string | number> = {
+const ACCESSORS: Record<SortKey, (c: CategoryInflation) => string | number | null> = {
   code: (c) => c.code,
   name: (c) => c.name,
   weight: (c) => c.weight,
@@ -28,8 +31,8 @@ const ACCESSORS: Record<SortKey, (c: CategoryInflation) => string | number> = {
 
 const VALID_CODES = new Set(Array.from({ length: 13 }, (_, i) => String(i + 1).padStart(2, '0')))
 
-function CategoryDetailPanel({ code }: { code: CoicopCode }) {
-  const [metric, setMetric] = useState<'annual' | 'monthly'>('annual')
+function CategoryDetailPanel({ code }: { code: string }) {
+  const [metric, setMetric] = useState<TrendMetric>(isUsingMockData ? 'annual' : 'index')
   const { data, error, isLoading, mutate } = useCategory(code)
   const { data: headline } = useTrend()
 
@@ -37,7 +40,7 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
     <Card>
       <CardHeader
         title={data ? `${data.code} · ${data.name}` : 'Kategori detayı'}
-        description="Kategori enflasyonu ile genel enflasyonun karşılaştırması"
+        description="Kategori göstergesi ile genel serinin karşılaştırması"
         actions={
           <SegmentedControl
             label="Gösterge"
@@ -46,6 +49,7 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
             options={[
               { value: 'annual', label: 'Yıllık' },
               { value: 'monthly', label: 'Aylık' },
+              { value: 'index', label: 'Endeks' },
             ]}
           />
         }
@@ -60,12 +64,14 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
           </div>
         ) : (
           <div className="flex flex-col gap-6">
+            {code.length > 2 && <Link className="text-sm font-medium text-accent" to={`/kategoriler/${code.slice(0, -1)}`}>Üst gruba dön</Link>}
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               {[
-                { label: 'Yıllık', value: formatPercent(data.annual) },
-                { label: 'Aylık', value: formatPercent(data.monthly) },
+                { label: 'Yıllık değişim', value: formatPercent(data.annual) },
+                { label: 'Aylık değişim', value: formatPercent(data.monthly) },
                 { label: 'Sepet ağırlığı', value: formatPercent(data.weight) },
-                { label: 'Katkı', value: `${formatNumber(data.contribution, 2)} puan` },
+                isUsingMockData ? { label: 'Katkı', value: data.contribution === null ? '—' : `${formatNumber(data.contribution, 2)} puan` }
+                  : { label: 'Endeks seviyesi', value: formatNumber(data.index, 2) },
               ].map((s) => (
                 <div key={s.label} className="rounded-lg bg-surface-muted px-3 py-2.5 ring-1 ring-inset ring-border">
                   <dt className="text-[11px] text-subtle">{s.label}</dt>
@@ -73,6 +79,8 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
                 </div>
               ))}
             </dl>
+            {!isUsingMockData && data.annual === null && <p className="text-xs text-muted">Karşılaştırılabilir 12 ay önceki değer bulunmuyor.</p>}
+            {data.coverage && <CoverageDetails coverage={data.coverage} />}
 
             <CategoryTrendChart
               category={data.series}
@@ -81,14 +89,14 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
               metric={metric}
             />
 
-            <div>
+            {data.subcategories.length > 0 && <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-subtle">Alt gruplar</h3>
               <ul className="divide-y divide-border rounded-lg border border-border">
                 {data.subcategories.map((s) => (
                   <li key={s.code} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 break-words">
                       <span className="num mr-2 text-xs text-subtle">{s.code}</span>
-                      {s.name}
+                      {isUsingMockData ? s.name : <Link className="font-medium text-accent hover:underline" to={`/kategoriler/${s.code}`}>{s.name}</Link>}
                     </span>
                     <span className="flex shrink-0 items-center gap-4">
                       <span className="num hidden text-xs text-subtle sm:inline">ağ. {formatPercent(s.weight)}</span>
@@ -97,7 +105,7 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
                   </li>
                 ))}
               </ul>
-            </div>
+            </div>}
           </div>
         )}
       </div>
@@ -108,17 +116,19 @@ function CategoryDetailPanel({ code }: { code: CoicopCode }) {
 export function CategoriesPage() {
   const { code: paramCode } = useParams()
   const navigate = useNavigate()
-  const selected = (paramCode && VALID_CODES.has(paramCode) ? paramCode : '01') as CoicopCode
+  const code = paramCode ?? '01'
+  const selected = (VALID_CODES.has(code.slice(0, 2)) ? code.slice(0, 2) : '01') as CoicopCode
+  const [comparisonMetric, setComparisonMetric] = useState<'annual' | 'monthly' | 'weight'>(isUsingMockData ? 'annual' : 'weight')
   const { data, error, isLoading, mutate } = useCategories()
   const { data: summary } = useSummary()
-  const headline = summary?.metrics.find((m) => m.id === 'annual')?.value ?? 0
+  const headline = summary?.metrics.find((m) => m.id === 'annual')?.value ?? null
   const { sorted, sort, toggle } = useSortable<CategoryInflation, SortKey>(data, ACCESSORS, { key: 'weight', direction: 'desc' })
   const select = (code: CoicopCode) => navigate(`/kategoriler/${code}`)
 
-  if (paramCode && !VALID_CODES.has(paramCode)) {
+  if (paramCode && (isUsingMockData ? !VALID_CODES.has(paramCode) : !/^(?:0[1-9]|1[0-3])\d{0,3}$/.test(paramCode))) {
     return (
       <Card>
-        <EmptyState title="Kategori bulunamadı" description={`"${paramCode}" geçerli bir COICOP ana grup kodu değil.`} />
+        <EmptyState title="Kategori bulunamadı" description="Ana grupları görüntülemek için Kategori Analizi’ni aç." />
       </Card>
     )
   }
@@ -132,20 +142,24 @@ export function CategoriesPage() {
       <DemoNotice />
 
       <div className="grid gap-6 xl:grid-cols-5">
-        <Card className="xl:col-span-2">
-          <CardHeader title="Yıllık Enflasyon Karşılaştırması" description="Bir gruba tıklayarak detayını görüntüleyin" />
+        <Card className="min-w-0 xl:col-span-2">
+          <CardHeader title="Kategori Karşılaştırması" description="Bir gruba tıklayarak detayını görüntüleyin" />
+          <div className="px-4 pt-3">
+            <SegmentedControl label="Karşılaştırma ölçütü" value={comparisonMetric} onChange={setComparisonMetric}
+              options={[{ value: 'annual', label: 'Yıllık' }, { value: 'monthly', label: 'Aylık' }, { value: 'weight', label: 'Ağırlık' }]} />
+          </div>
           <div className="px-2 py-4 sm:px-4">
             {error ? (
               <ErrorState error={error} onRetry={() => mutate()} />
             ) : isLoading || !data ? (
               <Skeleton className="h-[430px]" />
             ) : (
-              <CategoryComparisonChart data={data} headline={headline} selected={selected} onSelect={select} />
+              <CategoryComparisonChart data={data} headline={headline} metric={comparisonMetric} selected={selected} onSelect={select} />
             )}
           </div>
         </Card>
-        <div className="xl:col-span-3">
-          <CategoryDetailPanel code={selected} />
+        <div className="min-w-0 xl:col-span-3">
+          <CategoryDetailPanel code={code} />
         </div>
       </div>
 
@@ -199,13 +213,13 @@ export function CategoriesPage() {
                         <td
                           className={cn(
                             'num px-4 py-2.5 text-right font-semibold',
-                            c.annual > headline ? 'text-up' : 'text-navy',
+                            c.annual !== null && headline !== null && c.annual > headline ? 'text-up' : 'text-navy',
                           )}
                         >
                           {formatPercent(c.annual)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <ChangeBadge value={c.annualChange} />
+                          {c.annualChange === null ? '—' : <ChangeBadge value={c.annualChange} />}
                         </td>
                         <td className="num px-4 py-2.5 text-right">{formatNumber(c.contribution, 2)}</td>
                         <td className="px-4 py-2.5">

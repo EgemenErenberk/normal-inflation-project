@@ -68,7 +68,7 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           value={preset}
           onChange={setPreset}
           options={DATE_RANGE_PRESETS.map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))}
-          className="hidden sm:inline-flex"
+          className="max-sm:hidden"
         />
       </div>
 

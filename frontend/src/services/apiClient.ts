@@ -26,9 +26,15 @@ function buildUrl(path: string, query?: Record<string, QueryValue>) {
 }
 
 export async function apiGet<T>(path: string, query?: Record<string, QueryValue>): Promise<T> {
-  const response = await fetch(buildUrl(path, query), {
-    headers: { Accept: 'application/json' },
-  })
+  let response: Response
+  try {
+    response = await fetch(buildUrl(path, query), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(45_000),
+    })
+  } catch {
+    throw new ApiError('Veri servisine ulaşılamadı.', 0)
+  }
   if (!response.ok) {
     let detail = response.statusText
     try {

@@ -63,6 +63,40 @@ def run(root, unit=None, **kw):
 FEB_APR = [(2026, 2), (2026, 3), (2026, 4)]
 
 
+def test_vehicle_listings_cannot_enter_petrol_or_diesel_indices(tmp_path):
+    rows = []
+    for day in every_day(date(2026, 2, 1), date(2026, 3, 31)):
+        for code in ("0722101", "0722201", "0711104"):
+            rows.append({
+                "date": day.isoformat(), "product_name": f"listing {code}", "price": 500_000,
+                "source_id": "07_Transport/VehiclePrices/Arabam", "category": "07",
+                "sub_category_number": code,
+            })
+        rows.append({
+            "date": day.isoformat(), "product_name": "Petrol 95", "price": 45,
+            "source_id": "07_Transport/FuelAndTariffs/Opet", "category": "07",
+            "sub_category_number": "0722201",
+        })
+    products = run(write_days(tmp_path, rows))["product_prices"]
+    assert set(zip(products["source_id"], products["sub_category_number"])) == {
+        ("07_Transport/VehiclePrices/Arabam", "0711104"),
+        ("07_Transport/FuelAndTariffs/Opet", "0722201"),
+    }
+
+
+def test_same_source_and_name_remain_separate_across_items(tmp_path):
+    rows = []
+    for item, march_price in (("0111101", 110), ("0111102", 125)):
+        for day in every_day(date(2026, 2, 1), date(2026, 3, 31)):
+            rows.append({
+                "date": day.isoformat(), "product_name": "same label",
+                "sub_category_number": item, "price": 100 if day.month == 2 else march_price,
+            })
+    items = run(write_days(tmp_path, rows))["item_index"]
+    march = items.loc[items.period.eq("2026-03")].set_index("sub_category_number")
+    assert march["index"].to_dict() == pytest.approx({"0111101": 110, "0111102": 125})
+
+
 def test_jevons_link_matches_note_example(tmp_path):
     # two shoe models with relatives 1.10 and 1.21 -> 115.37 (Neslihan's note, point 1)
     monthly(tmp_path, {"model a": [100, 110], "model b": [100, 121]}, FEB_APR[:2])
