@@ -222,8 +222,8 @@ export function PricesPage() {
                   <SortableHeader sortKey="coicopCode" sort={sort} onSort={toggle}>COICOP</SortableHeader>
                   <SortableHeader sortKey="retailerName" sort={sort} onSort={toggle}>Mağaza</SortableHeader>
                   <SortableHeader sortKey="date" sort={sort} onSort={toggle}>Tarih</SortableHeader>
-                  <SortableHeader sortKey="price" sort={sort} onSort={toggle} align="right">Fiyat</SortableHeader>
-                  <SortableHeader sortKey="change" sort={sort} onSort={toggle} align="right">Değişim</SortableHeader>
+                  <SortableHeader sortKey="price" sort={sort} onSort={toggle} align="right">{isUsingMockData ? 'Fiyat' : 'Son gözlenen fiyat'}</SortableHeader>
+                  <SortableHeader sortKey="change" sort={sort} onSort={toggle} align="right">{isUsingMockData ? 'Değişim' : 'İlk gözleme göre'}</SortableHeader>
                 </tr>
               </thead>
               <tbody>
@@ -240,7 +240,7 @@ export function PricesPage() {
                     <td colSpan={6}>
                       <EmptyState
                         title="Eşleşen ürün bulunamadı"
-                        description="Arama terimini veya filtreleri değiştirmeyi deneyin."
+                        description="Seçilen filtre ve tarihlerde eşleşen fiyat gözlemi bulunamadı."
                       />
                     </td>
                   </tr>

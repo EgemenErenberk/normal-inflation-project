@@ -313,7 +313,7 @@ def get_prices(
     limit: int = 200,
     offset: int = 0,
 ) -> list[ProductPriceOut]:
-    """Return bounded product-level prices and period changes matching filters."""
+    """Return the first and latest raw price observations per matching product."""
     if start and end:
         start_date = _parse_year_month(start)
         end_date = _parse_year_month(end)
@@ -356,15 +356,15 @@ def get_prices(
     else:
         target_schemas = list(ALL_SCHEMAS)
 
-    per_schema_cand_limit = offset + limit
+    per_schema_cand_limit = min(max(limit, 50), 200)
     items: list[ProductPriceOut] = []
 
     for schema in target_schemas:
         safe_schema = _validate_schema(schema)
-        where_clauses = ["p.last_seen >= :start_date"]
+        where_clauses = ["p.last_seen >= :start_date", "p.first_seen <= :end_date"]
         params: dict[str, object] = {
             "start_date": start_date,
-            "end_date": end_date,
+            "end_date": _month_end(end_date),
             "cand_limit": per_schema_cand_limit,
         }
 
@@ -390,82 +390,74 @@ def get_prices(
             params["name_pat"] = f"%{search_term}%"
 
         where_sql = " AND ".join(where_clauses)
-        products = db.execute(
-            text(
-                f"""
-                SELECT p.id, p.category, p.source_id, p.product_name, p.pack_qty, p.pack_unit, p.coicop_code
-                FROM {safe_schema}.raw_products p
-                WHERE {where_sql}
-                  AND EXISTS (
-                      SELECT 1 FROM {safe_schema}.period_prices pp
-                      WHERE pp.raw_product_id = p.id AND pp.period_type = 'month'
-                        AND pp.period_start BETWEEN :start_date AND :end_date
-                        AND pp.avg_price > 0
-                  )
-                ORDER BY p.id
-                LIMIT :cand_limit
-                """
-            ),
-            params,
-        ).mappings().all()
+        cursor = 0
+        while True:
+            products = db.execute(
+                text(f"""
+                    SELECT p.id, p.category, p.source_id, p.product_name, p.pack_qty, p.pack_unit, p.coicop_code
+                    FROM {safe_schema}.raw_products p
+                    WHERE {where_sql} AND p.id > :cursor
+                    ORDER BY p.id
+                    LIMIT :cand_limit
+                """),
+                {**params, "cursor": cursor},
+            ).mappings().all()
+            if not products:
+                break
+            cursor = int(products[-1]["id"])
 
-        if not products:
-            continue
+            price_rows = db.execute(
+                text(f"""
+                    SELECT raw_product_id, price_date, price
+                    FROM {safe_schema}.raw_prices
+                    WHERE price_date BETWEEN :start_date AND :end_date
+                      AND raw_product_id = ANY(:pids)
+                      AND category = ANY(:categories)
+                      AND price > 0 AND price < 'Infinity'::numeric
+                    ORDER BY raw_product_id, price_date
+                """),
+                {"start_date": start_date, "end_date": params["end_date"],
+                 "pids": [int(p["id"]) for p in products],
+                 "categories": sorted({p["category"] for p in products})},
+            ).mappings()
+            first_prices = {}
+            last_prices = {}
+            for row in price_rows:
+                pid = int(row["raw_product_id"])
+                first_prices.setdefault(pid, float(row["price"]))
+                last_prices[pid] = row
 
-        product_ids = [int(p["id"]) for p in products]
-        price_rows = db.execute(
-            text(
-                f"""
-                SELECT raw_product_id, period_start, avg_price
-                FROM {safe_schema}.period_prices
-                WHERE period_type = 'month'
-                  AND period_start BETWEEN :start_date AND :end_date
-                  AND raw_product_id = ANY(:pids)
-                  AND avg_price > 0
-                ORDER BY raw_product_id, period_start
-                """
-            ),
-            {"start_date": start_date, "end_date": end_date, "pids": product_ids},
-        ).mappings().all()
-
-        series_by_id: dict[int, list[tuple[date, float]]] = {}
-        for pr in price_rows:
-            pid = int(pr["raw_product_id"])
-            series_by_id.setdefault(pid, []).append((pr["period_start"], float(pr["avg_price"])))
-
-        for prod in products:
-            pid = int(prod["id"])
-            series = series_by_id.get(pid)
-            if not series:
-                continue
-            first_price = series[0][1]
-            last_date, last_price = series[-1]
-            if first_price <= 0:
-                continue
-            if offset:
-                offset -= 1
-                continue
-            change_pct = round(((last_price - first_price) / first_price) * 100, 2)
-            src = source_lookup.get(prod["source_id"], {})
-            items.append(
-                ProductPriceOut(
-                    productId=str(pid),
-                    coicopCode=prod["coicop_code"] or prod["category"],
-                    categoryCode=prod["category"],
-                    retailerId=src.get("retailer_id") or prod["source_id"],
-                    retailerName=src.get("retailer_name") or prod["source_id"],
-                    city=src.get("city"),
-                    displayName=prod["product_name"],
-                    unit=_format_unit(prod["pack_qty"], prod["pack_unit"]),
-                    date=last_date.isoformat(),
-                    price=round(last_price, 2),
-                    firstPrice=round(first_price, 2),
-                    change=change_pct,
+            for prod in products:
+                pid = int(prod["id"])
+                last = last_prices.get(pid)
+                if last is None:
+                    continue
+                if offset:
+                    offset -= 1
+                    continue
+                first_price = first_prices[pid]
+                last_price = float(last["price"])
+                src = source_lookup.get(prod["source_id"], {})
+                items.append(
+                    ProductPriceOut(
+                        productId=str(pid),
+                        coicopCode=prod["coicop_code"] or prod["category"],
+                        categoryCode=prod["category"],
+                        retailerId=src.get("retailer_id") or prod["source_id"],
+                        retailerName=src.get("retailer_name") or prod["source_id"],
+                        city=src.get("city"),
+                        displayName=prod["product_name"],
+                        unit=_format_unit(prod["pack_qty"], prod["pack_unit"]),
+                        date=last["price_date"].isoformat(),
+                        price=round(last_price, 2),
+                        firstPrice=round(first_price, 2),
+                        change=round(100 * (last_price / first_price - 1), 2),
+                    )
                 )
-            )
-            if len(items) >= limit:
-                return items
-
+                if len(items) >= limit:
+                    return items
+            if len(products) < per_schema_cand_limit:
+                break
     return items[:limit]
 
 
