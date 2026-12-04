@@ -2,15 +2,17 @@ import useSWR from 'swr'
 import { api, isUsingMockData } from '@/services'
 import { useDateRange } from '@/context/DateRangeContext'
 import type { PriceQuery } from '@/types'
+import { getLiveSummary } from '@/services/liveInflation'
 
 /**
  * Data hooks used by pages. Components never call the service directly,
  * so swapping mock data for FastAPI only touches the service layer.
  */
 
-export function useSummary() {
+export function useSummary(month?: string) {
   const { range } = useDateRange()
-  return useSWR(range ? ['summary', range.start, range.end] : null, () => api.getSummary(range!))
+  return useSWR(range ? ['summary', range.start, range.end, month] : null,
+    () => isUsingMockData ? api.getSummary(range!) : getLiveSummary(range!, month))
 }
 
 export function useTrend() {

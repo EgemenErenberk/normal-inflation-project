@@ -55,15 +55,19 @@ function categoryRow(reference: CategoryReference, result: InflationResult, rang
   }
 }
 
-export async function getLiveSummary(range: DateRange) {
-  const previousPeriod = addMonths(range.start, -1)
-  const extended = await readSeries({ ...range, start: previousPeriod })
+export async function getLiveSummary(range: DateRange, month = range.end) {
+  const extended = await readSeries({ ...range, start: addMonths(range.start, -1) })
   const result = { ...extended, series: extended.series.filter((entry) => entry.period >= range.start) }
-  const point = referencePoint(result)
+  const point = result.series.find((entry) => entry.period === month)
   const trend = chartSeries(result, range)
-  const startIndex = extended.series.find((entry) => entry.period === previousPeriod)?.index
-  const cumulative = (index: number | null | undefined) =>
-    index != null && startIndex != null && startIndex > 0 ? 100 * (index / startIndex - 1) : null
+  const startIndex = result.series.find((entry) => entry.period === range.start)?.index
+  const cumulative = (period: string) => {
+    const index = result.series.find((entry) => entry.period === period)?.index
+    const chain = trend.filter((entry) => entry.period >= range.start && entry.period <= period)
+    return index != null && startIndex != null && startIndex > 0 && chain.every((entry) => entry.index != null)
+      ? 100 * (index / startIndex - 1) : null
+  }
+  const periodChange = cumulative(range.end)
   const previous = point && extended.series.find((entry) => entry.period === addMonths(point.period, -1))
   const delta = (key: 'annual' | 'monthly') => {
     const value = point?.[key]
@@ -71,14 +75,14 @@ export async function getLiveSummary(range: DateRange) {
     return value != null && prior != null ? value - prior : null
   }
   const cards: Omit<KpiMetric, 'changeUnit'>[] = [
-    { id: 'cumulative', label: 'Seçili dönem değişimi', value: cumulative(point?.index), unit: 'percent', trend: trend.map((entry) => cumulative(entry.index)), comparisonLabel: 'Dönem başlangıcından önceki aya göre', change: null, higherIsWorse: true },
-    { id: 'monthly', label: 'Aylık değişim', value: point?.monthly ?? null, unit: 'percent', trend: trend.map((entry) => entry.monthly), comparisonLabel: 'Bir önceki aya göre', change: delta('monthly'), higherIsWorse: true },
+    { id: 'cumulative', label: 'Seçili dönem değişimi', value: periodChange, unit: 'percent', trend: trend.map((entry) => cumulative(entry.period)), comparisonLabel: periodChange == null ? 'Seçili ay aralığında karşılaştırılabilir endeks zinciri yok.' : 'Başlangıç ve bitiş aylarının endeks farkı', change: null, higherIsWorse: true },
+    { id: 'monthly', label: 'Aylık değişim', value: point?.monthly ?? null, unit: 'percent', trend: trend.map((entry) => entry.monthly), comparisonLabel: point?.monthly == null ? 'Seçili ay için geçerli aylık hesap yok.' : 'Bir önceki aya göre', change: delta('monthly'), higherIsWorse: true },
     { id: 'annual', label: 'Yıllık değişim', value: point?.annual ?? null, unit: 'percent', trend: trend.map((entry) => entry.annual), comparisonLabel: point?.annual == null ? '12 ay önceye ait karşılaştırılabilir değer bulunmuyor.' : 'Bir yıl önceye göre', change: delta('annual'), higherIsWorse: true },
-    { id: 'tracked-products', label: 'Takip edilen ürün', value: null, unit: 'count', trend: [], comparisonLabel: 'Endekse giren ürün adedi API’de bulunmuyor.', change: null, higherIsWorse: false },
-    { id: 'index', label: 'Genel endeks seviyesi', value: point?.index ?? null, unit: 'count', trend: trend.map((entry) => entry.index), comparisonLabel: 'Baz dönem = 100', change: null, higherIsWorse: false },
+    { id: 'tracked-products', label: 'Takip edilen ürün', value: null, unit: 'count', trend: [], comparisonLabel: 'Seçili ay için doğrulanmış ürün serisi sayısı yok.', change: null, higherIsWorse: false },
+    { id: 'index', label: 'Genel endeks seviyesi', value: point?.index ?? null, unit: 'count', trend: trend.map((entry) => entry.index), comparisonLabel: point?.index == null ? 'Seçili ayın baz dönemine bağlı tam sepet endeksi yok.' : 'Baz dönem = 100', change: null, higherIsWorse: false },
   ]
   const metrics: KpiMetric[] = cards.map((metric) => ({ ...metric, changeUnit: 'pp' }))
-  return { asOf: point?.period ?? null, isDemo: false, metrics, coverage: coverage(result, point) }
+  return { asOf: month, isDemo: false, metrics, coverage: coverage(result, point) }
 }
 
 export async function getLiveTrend(range: DateRange) {

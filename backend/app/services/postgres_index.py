@@ -103,6 +103,7 @@ def main():
         stage = Path(directory)
         for code in args.divisions:
             source_dir = stage / f"source-{code}"
+            last_observed = {}
             try:
                 with SessionLocal() as db:
                     db.execute(text("SET TRANSACTION READ ONLY"))
@@ -113,6 +114,8 @@ def main():
                         for frame in extract_month(db, period, [code], args.until, product_cache):
                             if frame.empty:
                                 continue
+                            latest = frame["date"].max()
+                            last_observed[str(period)] = max(latest, last_observed.get(str(period), latest))
                             raw_codes = frame["sub_category_number"].astype(str)
                             mapping = {value: normalise_item_code(value) for value in raw_codes.unique()}
                             canonical = raw_codes.map(mapping)
@@ -129,6 +132,9 @@ def main():
                 sources[code] = {"status": state or "database_unavailable"}
                 if not args.allow_partial:
                     parser.exit(1, f"Extraction failed for source group {code}: {sources[code]['status']}\n")
+            sources[code]["last_observed_by_month"] = {
+                month: day.isoformat() for month, day in last_observed.items()
+            }
             print("source", code, sources[code], flush=True)
 
         for item_group in CATEGORY_SCHEMA_MAP:
@@ -149,7 +155,7 @@ def main():
                 result = build(root, str(unit_script), settings=settings, out_dir=args.out, divisions=[item_group])
                 computed[item_group] = result["info"]["periods"]["month"]
                 print("item", item_group, computed[item_group], flush=True)
-    report = {"source_groups": sources, "item_groups": computed}
+    report = {"base": str(base), "until": str(args.until), "source_groups": sources, "item_groups": computed}
     (args.out / "groups.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 

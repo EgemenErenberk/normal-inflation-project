@@ -13,11 +13,18 @@ const SECTIONS = [
   },
   {
     title: 'Ürün kimliği',
-    body: 'Her gözlem benzersiz bir ürün ID’si ile eşleştirilir. Ürün adları yalnızca okunabilirlik için tutulan yardımcı etiketlerdir; endeks hesabı ve eşleştirme ürün ID’si ve COICOP kodu üzerinden yapılır.',
+    body: 'Fiyat gözlemleri kaynak, standartlaştırılmış ürün adı ve fiyat birimiyle ürün serilerine bağlanır. Paket miktarı belirlenebildiğinde fiyatlar ortak birime çevrilir. Ürün serileri ilgili COICOP kalemine eşlenir.',
+  },
+]
+
+const CALCULATION = [
+  {
+    title: 'Öncü aylık değişim',
+    body: 'Ardışık iki ayda eşleşen ürün serilerinin fiyat oranları, gözlem ve uç değer kontrollerinden geçirilir. Her COICOP kalemi için oranların kareleri ortalanır ve karekökü alınır. Kalem değişimleri TÜİK sepet ağırlıklarıyla birleştirilir ve ortak kalemlerin toplam ağırlığına bölünür. Genel Bakış’ta geçici sonuçla birlikte ortak ağırlık kapsamı ve kalem sayısı gösterilir.',
   },
   {
-    title: 'Hesaplama',
-    body: 'Alt sınıf düzeyinde fiyat oranları geometrik ortalama ile birleştirilir, ardından sepet ağırlıklarıyla zincirlenmiş Laspeyres tipi bir endeks oluşturulur. Aylık değişim ardışık iki ayın, yıllık değişim ise bir önceki yılın aynı ayının karşılaştırılmasıdır.',
+    title: 'Tam sepet endeksi',
+    body: 'Kalem düzeyindeki ürün fiyat oranları geometrik ortalamayla (Jevons) birleştirilir. Kalem endeksleri sepet ağırlıklarıyla toplanır. Genel endeks, sepetin tamamı için baz dönemine bağlı sonuç oluştuğunda gösterilir. Yıllık değişim için 12 ay önceki karşılaştırılabilir endeks gerekir.',
   },
 ]
 
@@ -36,6 +43,15 @@ export function AboutPage() {
               <p className="mt-2 text-sm leading-relaxed text-muted text-pretty">{s.body}</p>
             </Card>
           ))}
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-navy">Hesaplama</h3>
+            {CALCULATION.map((method) => (
+              <div key={method.title} className="mt-3">
+                <h4 className="text-sm font-medium text-navy">{method.title}</h4>
+                <p className="mt-1 text-sm leading-relaxed text-muted text-pretty">{method.body}</p>
+              </div>
+            ))}
+          </Card>
         </div>
         <Card className="h-fit">
           <CardHeader title="Teknik Durum" />

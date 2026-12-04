@@ -17,7 +17,7 @@ from ..schemas import (
     ProductPriceOut,
     RetailerOut,
 )
-from ..services import market_data
+from ..services import market_data, preliminary_inflation
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -40,6 +40,19 @@ def read_inflation_coverage():
         return []
     audit = pd.read_csv(path, dtype={"group": str, "status": str})
     return audit.astype(object).where(audit.notna(), None).to_dict(orient="records")
+
+
+@router.get("/inflation/preliminary", tags=["inflation"],
+            response_model=list[preliminary_inflation.PreliminaryComparison])
+def read_preliminary_inflation(start: str, end: str):
+    start_month = market_data._parse_year_month(start)
+    end_month = market_data._parse_year_month(end)
+    if start_month > end_month:
+        raise HTTPException(422, "Başlangıç dönemi bitiş döneminden sonra olamaz")
+    try:
+        return preliminary_inflation.read_comparisons(settings.PRELIMINARY_BASKET_PATH, start_month, end_month)
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Öncü hesaplama çıktısı okunamadı.") from error
 
 
 @router.get("/inflation", tags=["inflation"])
