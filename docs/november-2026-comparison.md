@@ -82,3 +82,27 @@ En büyük pozitif kalem katkıları LPG (+0,07623), salatalık (+0,05029), kaba
 Motorun normalleştirilmiş ürün anahtarları kaynak, ürün metni ve fiyat birimine bağlıdır. Paket miktarı birim fiyata çevrilir ve eşzamanlı boyut varyantları ayrılır. Bu çalıştırmada standart aylık gözlem eşiği beş gün, sınıflandırılmış aylık kaynaklarınki bir gün, eşleşme eşiği iki aydaki geçerli seri sayılarının büyüğünün %30’u ve uç oran bandı 1,8 kattır. Bağımsız kira kontrolü aynı anahtar ve bandı yeniden uyguladı. Kalemlere ait hazır motor çıktıları kullanıldı.
 
 TÜİK Kasım 2026 aylık TÜFE artışını **%1,11** açıkladı. Proje öncü hesabı bundan **1,07867 yüzde puan** düşük. Resmî gıda değişimi **+%2,24**, proje gıda değişimi **+%1,1583**. Gıda grubunda ağırlık kapsamı %100 olduğu için bu grup farkı yalnızca eksik kalem ağırlığıyla açıklanamaz. Giyim ve ev eşyası düşüşleri proje sonucunu aşağı çekti. Eksik kalemlerin resmî fark içindeki payı, kurumun ayrıntılı fiyat örneklemiyle eşlenmiş bir karşılaştırma olmadan ayrıştırılamıyor. [TÜİK haber bültenleri](https://www.tuik.gov.tr/Home/HaberBultenleriPartial) · [Strateji ve Bütçe Başkanlığı değerlendirmesi](https://www.sbb.gov.tr/2026-yili-kasim-ayi-tuketici-ve-uretici-fiyat-gelismeleri-aciklandi/)
+
+## Kategori Analizi API’si ve Linux kurulumu
+
+- `GET /api/v1/inflation/categories?start=2026-09&end=2026-12&month=2026-11` tüm 13 grup, seçili ayın ölçümleri ve tarih serisi için tek istektir. `month` belirtilmezse, seçili aralıktaki tam takvim penceresi taranmış en yeni hesap tercih edilir. Eksik aylar takvimde `null` olarak döner.
+- `GET /api/v1/inflation/categories/01` aynı dönem parametreleriyle alt grup ve kalem dökümünü, hariç bırakma nedenlerini ve varsa gözlem tarihlerini ekler. Geçersiz grup `404`, geçersiz dönem `422`, okunamayan çıktı `503` döner. Yıllık ve birikimli değişimler ile kategori endeksi kesintisiz Şubat 2026 baz bağlantısına bağlıdır.
+- `monthly_inflation`, `annual_inflation`, `cumulative_inflation` ve kapsamlar yüzde cinsindendir. `contribution_pp`, Genel Bakış’taki öncü hesabın **yüzde puan** katkısıdır ve varsa `contribution_method` ile etiketlenir. `price_index` bir endeks seviyesidir. `excluded_weight` kategori ağırlığının dışında kalan yüzdesidir. Kalem ve alt grup ağırlıkları tüm TÜİK sepetindeki paylarıdır.
+- Kategori oranı, ürün motorunun uygun aylık oranlarını kalem içinde Jevons yöntemiyle birleştirir ve geçerli kalem ağırlıklarıyla kategori içi ortalama alır. Kategori endeksi, taranmış Şubat 2026 döneminde uygun gözlemler varsa 100’den başlar. Sonraki seviyeler yalnızca tamamlanan aylardaki kesintisiz ortak kategori bağlantılarıyla oluşur. Ürün gözlem sayısı fiyat satırı adedi yerine farklı seri anahtarlarını sayar. Eksik pencere öncü olarak işaretlenir. Kayıtlı gözlem başlangıcı olmayan eski çıkarmalarda başlangıç `null` kalır.
+
+Linux’ta proje kökünden Python ortamı ve mevcut salt okunur PostgreSQL bağlantısıyla önce `backend.app.services.postgres_index` çalıştırılır. Çıktı dizini boş olmalıdır. Ardışık aylık karşılaştırma için her iki ay aynı motor çalıştırmasında yer almalıdır. Gerekirse ayrı çalıştırmalar kronolojik sırayla malzeme komutuna eklenir:
+
+```sh
+python -m backend.app.engine.category_index \
+  --engine /srv/inflation-data/earlier-engine \
+  --engine /srv/inflation-data/latest-engine \
+  --out /srv/inflation-data/category-inflation.json
+```
+
+Genel Bakış katkılarını eklemek için `--aggregate` ile ilgili doğrulanmış `summary.json` ve `groups.csv` dizini, kaynak tarih denetimi için `--coverage` ile ilgili `sources.csv` ve `queries.json` dizini verilebilir. API sürecinin ortamına `CATEGORY_INDEX_PATH=/srv/inflation-data/category-inflation.json`, frontend ortamına `VITE_USE_MOCK_DATA=false` ve mevcut `VITE_API_BASE_URL` ayarlanır. API çıktı dosyasını değişiklik zamanına göre önbelleğe alır. Sonuç dosyası atomik olarak güncellenir. API istekleri sırasında ham fiyat taraması veya FDW sorgusu yapılmaz.
+
+### Doğrulanan dönemler
+
+Ocak–7 Ekim ve Kasım–4 Aralık pencereleri salt okunur PostgreSQL sorgularıyla yeniden çıkarıldı. Eylül–Kasım motor çıktısı ve günlük Kasım kapsam denetimi de kullanıldı. Şubat–Kasım arasında sırasıyla **1, 6, 10, 8, 7, 8, 5, 11, 8 ve 12** grup için aylık oran oluştu. Şubat baz bağlantısı dokuz grupta, bazdan sonraki en az bir ay için endeks seviyesi altı grupta üretildi. Konut endeksi Ekim’de **113,6898768797**. Yıllık değer için gereken 12 geçerli bağlantı henüz oluşmadı.
+
+Aralık kesiminde bütün gruplarda gözlem vardı. 1–4 Aralık arasındaki fiyatlar hiçbir grupta geçerli aylık bağlantı oluşturmadı. Aralık’ta aylık oran `null`, hesap durumu `insufficient_data` olarak döner. Kasım’da sigorta ve finansal hizmetlerde altı kalemin en az bir ayda gözlemi yoktu, bir kalem gözlem eşiğini karşılamadı. 12 grubun Kasım oranı, önceki Jevons kalem çıktılarından 369 kalemle bağımsız olarak yeniden üretildi. Genel sonuca katkıların toplamı **+0,5705450383 yüzde puan** ve Genel Bakış’taki kareli ortalama sonucuyla eşleşti.

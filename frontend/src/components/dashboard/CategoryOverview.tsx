@@ -8,6 +8,11 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { ChangeBadge } from '@/components/ui/ChangeBadge'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { ErrorState, Skeleton } from '@/components/ui/States'
+import { isUsingMockData } from '@/services'
+import { useDateRange } from '@/context/DateRangeContext'
+import { getCategorySummaries } from '@/services/categoryInflation'
+import { LiveCategoryCard } from '@/pages/CategoryInflationPage'
+import useSWR from 'swr'
 
 function CategoryTile({ category, maxAnnual, headline }: { category: CategoryInflation; maxAnnual: number; headline: number | null }) {
   const { annual } = category
@@ -56,6 +61,26 @@ function CategoryTile({ category, maxAnnual, headline }: { category: CategoryInf
 }
 
 export function CategoryOverview() {
+  return isUsingMockData ? <ExistingCategoryOverview /> : <LiveCategoryOverview />
+}
+
+function LiveCategoryOverview() {
+  const { range } = useDateRange()
+  const { data, error, mutate } = useSWR(range ? ['category-inflation', range.start, range.end, undefined] : null,
+    () => getCategorySummaries(range!))
+  return <Card>
+    <CardHeader title="COICOP Ana Harcama Grupları" description="13 ana grubun aylık fiyat değişimi" actions={
+      <Link to="/kategoriler" className="text-xs font-medium text-accent">Kategori analizi</Link>
+    } />
+    <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+      {error ? <ErrorState error={error} onRetry={() => mutate()} /> : data
+        ? data.map((category) => <LiveCategoryCard key={category.category_code} category={category} />)
+        : Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-36" />)}
+    </div>
+  </Card>
+}
+
+function ExistingCategoryOverview() {
   const { data, error, isLoading, mutate } = useCategories()
   const { data: summary } = useSummary()
   const headline = summary?.metrics.find((m) => m.id === 'annual')?.value ?? null

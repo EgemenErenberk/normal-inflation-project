@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { CategoryInflationPage } from './CategoryInflationPage'
 import type { CategoryInflation, CoicopCode } from '@/types'
 import { useCategories, useCategory, useSummary, useTrend } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
@@ -114,6 +115,16 @@ function CategoryDetailPanel({ code }: { code: string }) {
 }
 
 export function CategoriesPage() {
+  const { code } = useParams()
+  const [params] = useSearchParams()
+  if (!isUsingMockData && (!code || VALID_CODES.has(code))) {
+    const month = params.get('ay') ?? undefined
+    return <CategoryInflationPage code={code} month={month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />
+  }
+  return <ExistingCategoriesPage />
+}
+
+function ExistingCategoriesPage() {
   const { code: paramCode } = useParams()
   const navigate = useNavigate()
   const code = paramCode ?? '01'

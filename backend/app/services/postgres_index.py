@@ -104,6 +104,7 @@ def main():
         for code in args.divisions:
             source_dir = stage / f"source-{code}"
             last_observed = {}
+            first_observed = {}
             try:
                 with SessionLocal() as db:
                     db.execute(text("SET TRANSACTION READ ONLY"))
@@ -115,6 +116,8 @@ def main():
                             if frame.empty:
                                 continue
                             latest = frame["date"].max()
+                            earliest = frame["date"].min()
+                            first_observed[str(period)] = min(earliest, first_observed.get(str(period), earliest))
                             last_observed[str(period)] = max(latest, last_observed.get(str(period), latest))
                             raw_codes = frame["sub_category_number"].astype(str)
                             mapping = {value: normalise_item_code(value) for value in raw_codes.unique()}
@@ -134,6 +137,9 @@ def main():
                     parser.exit(1, f"Extraction failed for source group {code}: {sources[code]['status']}\n")
             sources[code]["last_observed_by_month"] = {
                 month: day.isoformat() for month, day in last_observed.items()
+            }
+            sources[code]["first_observed_by_month"] = {
+                month: day.isoformat() for month, day in first_observed.items()
             }
             print("source", code, sources[code], flush=True)
 
@@ -155,7 +161,8 @@ def main():
                 result = build(root, str(unit_script), settings=settings, out_dir=args.out, divisions=[item_group])
                 computed[item_group] = result["info"]["periods"]["month"]
                 print("item", item_group, computed[item_group], flush=True)
-    report = {"base": str(base), "until": str(args.until), "source_groups": sources, "item_groups": computed}
+    report = {"base": str(base), "from": (base - 1).start_time.date().isoformat(),
+              "until": str(args.until), "source_groups": sources, "item_groups": computed}
     (args.out / "groups.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 

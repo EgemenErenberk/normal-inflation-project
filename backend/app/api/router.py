@@ -17,7 +17,7 @@ from ..schemas import (
     ProductPriceOut,
     RetailerOut,
 )
-from ..services import market_data, preliminary_inflation
+from ..services import category_inflation, market_data, preliminary_inflation
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -53,6 +53,38 @@ def read_preliminary_inflation(start: str, end: str):
         return preliminary_inflation.read_comparisons(settings.PRELIMINARY_BASKET_PATH, start_month, end_month)
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Öncü hesaplama çıktısı okunamadı.") from error
+
+
+def category_time_window(start: str, end: str, month: str | None):
+    try:
+        first, last = market_data._parse_year_month(start), market_data._parse_year_month(end)
+        selected = market_data._parse_year_month(month) if month else None
+    except ValueError as error:
+        raise HTTPException(422, "Geçersiz kategori tarihi") from error
+    if first > last or (selected and not first <= selected <= last):
+        raise HTTPException(422, "Geçersiz kategori tarih aralığı")
+    return first, last, selected.strftime("%Y-%m") if selected else None
+
+
+@router.get("/inflation/categories", response_model=list[category_inflation.CategorySummary], tags=["inflation"])
+def read_category_inflation(start: str, end: str, month: str | None = None):
+    window = category_time_window(start, end, month)
+    try:
+        return list(category_inflation.category_rows(settings.CATEGORY_INDEX_PATH, read_category_reference(), *window))
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Kategori hesaplama çıktısı okunamadı.") from error
+
+
+@router.get("/inflation/categories/{code}", response_model=category_inflation.CategoryDetail, tags=["inflation"])
+def read_category_inflation_detail(code: str, start: str, end: str, month: str | None = None):
+    refs = [ref for ref in read_category_reference() if ref["code"] == code]
+    if not refs:
+        raise HTTPException(404, "Kategori bulunamadı.")
+    window = category_time_window(start, end, month)
+    try:
+        return next(category_inflation.category_rows(settings.CATEGORY_INDEX_PATH, refs, *window, detail=True))
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Kategori hesaplama çıktısı okunamadı.") from error
 
 
 @router.get("/inflation", tags=["inflation"])

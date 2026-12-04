@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
     BASKET_INDEX_PATH: str = ""
     PRELIMINARY_BASKET_PATH: str = ""
+    CATEGORY_INDEX_PATH: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
