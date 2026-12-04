@@ -29,13 +29,16 @@ class DataSourceOut(BaseModel):
 
     id: str
     name: str
-    type: Literal["Web kazıma", "API", "Resmi istatistik", "Dosya aktarımı"]
+    sourceName: str | None = None
+    categoryCode: str | None = None
+    retailerId: str | None = None
+    type: Literal["Web kazıma", "API", "Resmi istatistik", "Dosya aktarımı"] | None
     retailers: list[str]
-    lastSuccess: str
-    recordCount: int
-    coverage: float
-    status: Literal["active", "delayed", "error", "paused"]
-    frequency: str
+    lastSuccess: str | None
+    recordCount: int | None
+    coverage: float | None
+    status: Literal["active", "delayed", "error", "paused", "unknown"]
+    frequency: str | None
 
 
 class ProductPriceOut(BaseModel):

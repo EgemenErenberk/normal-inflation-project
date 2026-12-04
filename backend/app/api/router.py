@@ -7,6 +7,7 @@ from typing import Optional
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..database import get_db, settings
@@ -164,7 +165,10 @@ def read_cities(db: Session = Depends(get_db)):
 @router.get("/sources", response_model=list[DataSourceOut], tags=["market"])
 def read_sources(db: Session = Depends(get_db)):
     """Return ingestion source statuses, record counts, and freshness."""
-    return market_data.get_sources(db)
+    try:
+        return market_data.get_sources(db)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Kaynak istatistikleri veritabanından okunamadı.") from error
 
 
 @router.get("/prices", response_model=list[ProductPriceOut], tags=["market"])

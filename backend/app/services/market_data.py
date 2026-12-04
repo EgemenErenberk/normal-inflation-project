@@ -227,78 +227,55 @@ def get_sources(db: Session) -> list[DataSourceOut]:
         )
     ).mappings().all()
 
-    run_rows = db.execute(
-        text(
-            """
-            SELECT server, MAX(COALESCE(finished_at, started_at)) AS last_run
-            FROM public.all_ingestion_runs
-            WHERE status = 'success'
-            GROUP BY server
-            """
-        )
-    ).mappings().all()
-    server_last_run = {row["server"]: row["last_run"] for row in run_rows}
-
-    file_stats: dict[str, dict] = {}
-    max_data_date: Optional[date] = None
+    file_stats = {}
     for schema in ALL_SCHEMAS:
-        safe_schema = _validate_schema(schema)
-        agg_rows = db.execute(
-            text(
-                f"""
-                SELECT source_id,
-                       COALESCE(SUM(rows_loaded), 0) AS rows_loaded,
-                       COALESCE(SUM(rows_rejected), 0) AS rows_rejected,
-                       MAX(loaded_at) AS last_loaded_at,
-                       MAX(data_date) AS max_data_date
-                FROM {safe_schema}.ingestion_files
+        source_ids = [source["id"] for source in sources if SERVER_SCHEMA_MAP.get(source["server"]) == schema]
+        if not source_ids:
+            continue
+        rows = db.execute(
+            text(f"""
+                SELECT source_id, SUM(rows_loaded) AS rows_loaded, SUM(rows_rejected) AS rows_rejected,
+                       MAX(loaded_at) FILTER (WHERE rows_loaded > 0) AS last_loaded_at,
+                       MAX(data_date) FILTER (WHERE rows_loaded > 0) AS max_data_date
+                FROM {_validate_schema(schema)}.ingestion_files
+                WHERE source_id = ANY(:source_ids)
                 GROUP BY source_id
-                """
-            )
+            """),
+            {"source_ids": source_ids},
         ).mappings().all()
-        for agg in agg_rows:
-            d = agg["max_data_date"]
-            if d and (max_data_date is None or d > max_data_date):
-                max_data_date = d
-            file_stats[agg["source_id"]] = dict(agg)
+        file_stats.update((row["source_id"], row) for row in rows)
 
-    fallback_dt = datetime.now(timezone.utc)
-    result: list[DataSourceOut] = []
+    max_data_date = max((stat["max_data_date"] for stat in file_stats.values()
+                         if stat["max_data_date"] is not None), default=None)
+    result = []
     for src in sources:
         stat = file_stats.get(src["id"], {})
-        rows_loaded = int(stat.get("rows_loaded") or 0)
-        rows_rejected = int(stat.get("rows_rejected") or 0)
-        total_checked = rows_loaded + rows_rejected
-        coverage = round((rows_loaded / total_checked) * 100, 1) if total_checked > 0 else 0.0
-
-        last_ts = stat.get("last_loaded_at") or server_last_run.get(src["server"]) or fallback_dt
-        last_success_iso = last_ts.isoformat() if isinstance(last_ts, datetime) else str(last_ts)
-
-        raw_status = (src["status"] or "active").lower()
+        loaded = stat.get("rows_loaded")
+        rejected = stat.get("rows_rejected")
+        total_checked = loaded + rejected if loaded is not None and rejected is not None else None
+        acceptance = round(100 * loaded / total_checked, 1) if total_checked else None
+        last_loaded = stat.get("last_loaded_at")
         src_date = stat.get("max_data_date")
+        raw_status = (src["status"] or "").lower()
         if raw_status in {"error", "failed"}:
-            mapped_status = "error"
-        elif raw_status == "paused" or rows_loaded == 0:
-            mapped_status = "paused"
-        elif max_data_date and src_date and (max_data_date - src_date) > timedelta(days=7):
-            mapped_status = "delayed"
+            status = "error"
+        elif raw_status in {"paused", "inactive", "disabled"}:
+            status = "paused"
+        elif raw_status != "active" or not loaded or src_date is None or last_loaded is None:
+            status = "unknown"
+        elif max_data_date and max_data_date - src_date > timedelta(days=7):
+            status = "delayed"
         else:
-            mapped_status = "active"
+            status = "active"
 
-        retailer_label = src["retailer_name"] or src["name"]
-        result.append(
-            DataSourceOut(
-                id=src["id"],
-                name=f"{src['category']} · {src['name']}",
-                type="Web kazıma",
-                retailers=[retailer_label] if retailer_label else [],
-                lastSuccess=last_success_iso,
-                recordCount=rows_loaded,
-                coverage=coverage,
-                status=mapped_status,
-                frequency="Günlük",
-            )
-        )
+        result.append(DataSourceOut(
+            id=src["id"], categoryCode=src["category"], sourceName=src["name"],
+            name=f"{src['category']} · {src['name']}", retailerId=src["retailer_id"],
+            retailers=[src["retailer_name"]] if src["retailer_id"] and src["retailer_name"] else [],
+            type=None, frequency=None,
+            lastSuccess=last_loaded.isoformat() if last_loaded else None,
+            recordCount=loaded, coverage=acceptance, status=status,
+        ))
     return result
 
 

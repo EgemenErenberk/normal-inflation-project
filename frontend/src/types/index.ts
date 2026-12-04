@@ -138,18 +138,21 @@ export interface PriceQuery {
   search?: string
 }
 
-export type SourceStatus = 'active' | 'delayed' | 'error' | 'paused'
+export type SourceStatus = 'active' | 'delayed' | 'error' | 'paused' | 'unknown'
 
 export interface DataSource {
   id: string
   name: string
-  type: 'Web kazıma' | 'API' | 'Resmi istatistik' | 'Dosya aktarımı'
+  sourceName?: string | null
+  categoryCode?: string | null
+  retailerId?: string | null
+  type: 'Web kazıma' | 'API' | 'Resmi istatistik' | 'Dosya aktarımı' | null
   retailers: string[]
-  lastSuccess: string
-  recordCount: number
-  coverage: number
+  lastSuccess: string | null
+  recordCount: number | null
+  coverage: number | null
   status: SourceStatus
-  frequency: string
+  frequency: string | null
 }
 
 export interface PlatformMeta {
