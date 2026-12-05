@@ -14,7 +14,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import SessionLocal
-from ..engine.product_index import Settings, build, normalise_item_code
+from ..engine.bounded_product_index import build
+from ..engine.product_index import Settings, normalise_item_code
 from .market_data import CATEGORY_SCHEMA_MAP
 
 
@@ -157,6 +158,9 @@ def main():
     parser.add_argument("--timeout", type=int, default=60, help="Query timeout in seconds")
     parser.add_argument("--batch-rows", type=int, default=8192)
     parser.add_argument("--cache-entries", type=int, default=16384)
+    parser.add_argument("--calculation-batch-rows", type=int, default=8192)
+    parser.add_argument("--partition-rows", type=int, default=16000)
+    parser.add_argument("--scratch-mib", type=int, default=1024)
     parser.add_argument("--allow-partial", action="store_true", help="Keep successful groups and report failures")
     args = parser.parse_args()
     args.divisions = list(dict.fromkeys(args.divisions))
@@ -167,6 +171,8 @@ def main():
         parser.error("--timeout must be positive")
     if args.batch_rows < 1 or args.cache_entries < 0:
         parser.error("--batch-rows must be positive and --cache-entries must be nonnegative")
+    if min(args.calculation_batch_rows, args.partition_rows, args.scratch_mib) < 1:
+        parser.error("calculation resource limits must be positive")
     args.out.mkdir(parents=True, exist_ok=True)
     if any(args.out.iterdir()):
         parser.error("--out must be empty to prevent mixing different runs")
@@ -234,6 +240,12 @@ def main():
                                  staged_bytes=staged_bytes, metadata_bytes=metadata_bytes)
             print("source", code, sources[code], flush=True)
 
+        extraction = {"base": str(base), "from": (base - 1).start_time.date().isoformat(),
+                      "until": str(args.until), "source_groups": sources}
+        (stage / "extraction.json").write_text(json.dumps(extraction, indent=2), encoding="utf-8")
+        output = stage / "results"
+        output.mkdir()
+        calculations = {}
         for item_group in CATEGORY_SCHEMA_MAP:
             files = []
             for source_code, source in sources.items():
@@ -245,16 +257,20 @@ def main():
                 continue
             # Stable date sort preserves source/category and batch order within a day.
             files.sort(key=lambda pair: pair[0])
-            result = build(stage, str(unit_script), settings=settings, out_dir=args.out,
-                           divisions=[item_group], input_files=files)
+            result = build(stage, str(unit_script), settings=settings, out_dir=output,
+                           divisions=[item_group], input_files=files, batch_rows=args.calculation_batch_rows,
+                           partition_rows=args.partition_rows, scratch_mib=args.scratch_mib)
             computed[item_group] = result["info"]["periods"]["month"]
+            calculations[item_group] = {name: result["info"].get(name) for name in
+                                        ("observations", "seconds", "cpu_seconds", "peak_rss_mib", "scratch_peak_bytes")}
             print("item", item_group, computed[item_group], flush=True)
             del result
-    report = {"base": str(base), "from": (base - 1).start_time.date().isoformat(),
-              "until": str(args.until), "source_groups": sources, "item_groups": computed,
-              "temporary_parquet_bytes": sum(group["staged_bytes"] for group in sources.values()),
-              "batch_rows": args.batch_rows, "cache_entries": args.cache_entries}
-    (args.out / "groups.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        report = {**extraction, "item_groups": computed, "calculations": calculations,
+                  "temporary_parquet_bytes": sum(group["staged_bytes"] for group in sources.values()),
+                  "batch_rows": args.batch_rows, "cache_entries": args.cache_entries}
+        (output / "groups.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        for entry in sorted(output.iterdir(), key=lambda path: path.name == "groups.json"):
+            entry.rename(args.out / entry.name)
 
 
 if __name__ == "__main__":

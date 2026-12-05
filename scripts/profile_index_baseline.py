@@ -52,9 +52,9 @@ def peak_rss_mib():
     return round(counters.peak / 1024 ** 2, 2)
 
 
-def load_baseline(package="services", name="postgres_index"):
+def load_baseline(package="services", name="postgres_index", revision="eae36a2"):
     root = Path(__file__).resolve().parents[1]
-    path = f"eae36a2:backend/app/{package}/{name}.py"
+    path = f"{revision}:backend/app/{package}/{name}.py"
     source = subprocess.check_output(["git", "show", path], cwd=root)
     module = ModuleType(f"backend.app.{package}._historical_{name}")
     sys.modules[module.__name__] = module
@@ -140,10 +140,12 @@ def profile(rows, product_count, chunks, streamed=False, batch_rows=8192, cache_
     return checkpoints
 
 
-def calculation_profile(product_count, days, optimized):
+def calculation_profile(product_count, days, optimized, bounded_mode=False, batch_rows=8192, baseline_revision="eae36a2"):
+    from backend.app.engine import bounded_product_index
     from backend.app.engine import product_index as current
 
-    engine = current if optimized else load_baseline("engine", "product_index")
+    engine = (bounded_product_index if bounded_mode else current if optimized else
+              load_baseline("engine", "product_index", baseline_revision))
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         files = []
@@ -160,9 +162,12 @@ def calculation_profile(product_count, days, optimized):
         input_bytes = sum(path.stat().st_size for _, path in files)
         wall, cpu = time.perf_counter(), time.process_time()
         initial_rss = peak_rss_mib()
-        options = {"input_files": files} if optimized else {}
+        options = {"input_files": files} if optimized or bounded_mode else {}
+        if bounded_mode:
+            options["batch_rows"] = batch_rows
         out = root / "out"
-        engine.build(root, settings=engine.Settings(periods=("month",)), divisions=["08"], out_dir=out, **options)
+        settings_type = current.Settings if bounded_mode else engine.Settings
+        calculated = engine.build(root, settings=settings_type(periods=("month",)), divisions=["08"], out_dir=out, **options)
         result = pd.read_parquet(out / "item_index_month")
         return {
             "observations": product_count * days, "setup_peak_rss_mib": initial_rss,
@@ -170,6 +175,7 @@ def calculation_profile(product_count, days, optimized):
             "cpu_seconds": round(time.process_time() - cpu, 3), "temporary_input_bytes": input_bytes,
             "output_bytes": sum(path.stat().st_size for path in out.rglob("*") if path.is_file()),
             "item_results": result[["period", "index", "n_matched"]].to_dict("records"),
+            "scratch_peak_bytes": calculated["info"].get("scratch_peak_bytes", 0),
         }
 
 
@@ -180,6 +186,8 @@ def main():
     parser.add_argument("--chunks", type=int, default=3)
     parser.add_argument("--streamed", action="store_true")
     parser.add_argument("--calculation", action="store_true")
+    parser.add_argument("--bounded", action="store_true", help="Use the disk-backed calculation (requires --calculation)")
+    parser.add_argument("--baseline-revision", default="eae36a2")
     parser.add_argument("--days", type=int, default=65)
     parser.add_argument("--batch-rows", type=int, default=8192)
     parser.add_argument("--cache-entries", type=int, default=16384)
@@ -191,8 +199,11 @@ def main():
     if args.calculation:
         if args.days < 1:
             parser.error("Calculation fixture requires at least one day")
-        print(json.dumps(calculation_profile(args.products, args.days, args.streamed), indent=2))
+        print(json.dumps(calculation_profile(args.products, args.days, args.streamed, args.bounded,
+                                             args.batch_rows, args.baseline_revision), indent=2))
         return
+    if args.bounded:
+        parser.error("--bounded requires --calculation")
     wall = time.perf_counter()
     cpu = time.process_time()
     samples = profile(args.rows, args.products, args.chunks, args.streamed, args.batch_rows, args.cache_entries)

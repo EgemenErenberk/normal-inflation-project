@@ -8,7 +8,7 @@ Bir parçadaki gözlemler, kaynak grubu ile kanonik COICOP bölümü ve gün tem
 
 `groups.json` kaynak başına gözlem, sınıflandırılmış gözlem, geçici Parquet ve SQLite boyutlarını kaydeder. Kısmi kaynak hatasında o kaynağın parçaları hesaplamaya alınmaz. Standart Python kesintileri ve istisnalarında geçici dizin temizlenir. SIGKILL durumunda sonraki çalıştırma, önceki dizini tekrar kullanmadan yeni bir dizin açmalıdır.
 
-Parçalı okuma çıkarım belleğini sınırlar. Hesaplama hâlâ bir COICOP bölümünün dönemini kompakt biçimde bellekte tutar. Çok yoğun bir bölümde ürün anahtarları ve doldurulmuş günler yeni tepeyi belirleyebilir. Üretim kabulü için cgroup ölçümü gerekir.
+Parçalı okuma çıkarım belleğini sınırlar. Faz 2 hesaplaması ve güncel Linux doğrulama komutları [bellek sınırlı hesaplama rehberinde](memory-bounded-index.md) yer alır. Üretim kabulü için gerçek kaynak 08 üzerinde cgroup ölçümü gerekir.
 
 ## Yerel karşılaştırma
 
@@ -30,35 +30,7 @@ python -m scripts.profile_index_baseline --calculation --products 6000 --days 65
 
 ## Linux benchmark komutları
 
-Aşağıdaki komutlar repo ve mevcut salt okunur bağlantı ortamı hazırlandıktan sonra, paylaşılan sunucuda izinli benchmark penceresinde çalıştırılır. İki grup sırayla test edilir. Başlangıç kabul sonuçlarıyla aynı tarih penceresi korunur. Şubat 2026 üretim referansı bu deneyden ayrıdır.
-
-```bash
-repo="$HOME/normal-inflation-project"
-runtime="$HOME/inflation-runtime"
-python="$repo/.venv/bin/python"
-mkdir -p "$runtime/benchmarks"
-for code in 10 08; do
-  run="engine-${code}-$(date -u +%Y%m%dT%H%M%SZ)"
-  out="$runtime/benchmarks/$run"
-  systemd-run --user --wait --pipe --unit="$run" \
-    -p WorkingDirectory="$repo/backend" -p MemoryAccounting=yes \
-    -p MemoryMax=300M -p MemorySwapMax=0 -p CPUQuota=50% \
-    -p RuntimeMaxSec=600 -p Nice=10 \
-    --setenv=PYTHONPATH="$repo" --setenv=PGCONNECT_TIMEOUT=5 \
-    --setenv=OMP_NUM_THREADS=1 --setenv=OPENBLAS_NUM_THREADS=1 \
-    /usr/bin/time -v "$python" -m backend.app.services.postgres_index \
-    --base 2026-11 --until 2026-11-30 --divisions "$code" --timeout 30 \
-    --batch-rows 8192 --cache-entries 16384 --out "$out" \
-    2>&1 | tee "$runtime/benchmarks/$run.log"
-  status=${PIPESTATUS[0]}
-  printf 'systemd-run exit=%s\n' "$status" | tee -a "$runtime/benchmarks/$run.log"
-  journalctl --user -u "$run" --no-pager
-  if [ -d "$out" ]; then du -sh "$out"; fi
-  if [ -f "$out/groups.json" ]; then cat "$out/groups.json"; fi
-done
-```
-
-`/usr/bin/time -v` süreç tepe RSS, duvar süresi ve CPU zamanı verir. systemd çıktısı ve journal cgroup/OOM durumunu gösterir. `groups.json` gözlemleri ve geçici dosya miktarlarını verir. `du` kalıcı çıktı alanını ölçer. Yarım kalan dizinin `du` sonucu kısmi çıktı olarak kaydedilir. Baseline Linux karşılaştırması için aynı komutları ayrı bir checkout ve yeni çıktı dizininde, eski motorda bulunmayan `--batch-rows` ve `--cache-entries` seçeneklerini çıkartarak kullanın.
+Kaynak 10 regresyonu, kaynak 08 çevrimdışı deneyi ve PostgreSQL uçtan uca çalıştırması için [Faz 2 komutlarını](memory-bounded-index.md#linux-doğrulaması) kullanın.
 
 ## Artımlı hesap tasarımı
 
