@@ -40,3 +40,34 @@ def health_check():
         from fastapi import HTTPException
         raise HTTPException(status_code=503, detail="Service unavailable")
     return {"status": "ok", "message": "Enflasyon API çalışıyor"}
+
+
+# Serve production React frontend
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi import HTTPException
+
+frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+if frontend_dist.is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=frontend_dist / "assets"),
+        name="frontend-assets",
+    )
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404)
+
+        requested = (frontend_dist / full_path).resolve()
+
+        if not requested.is_relative_to(frontend_dist.resolve()):
+            raise HTTPException(status_code=404)
+
+        if requested.is_file():
+            return FileResponse(requested)
+
+        return FileResponse(frontend_dist / "index.html")
