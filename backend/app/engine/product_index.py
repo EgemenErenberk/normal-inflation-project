@@ -238,7 +238,7 @@ def read_days(files: list[tuple[date, Path]], divisions: set[str] | None = None)
         "in_index": attr["in_index"].to_numpy()[src],
         "day": take("day"),
         "price": take("price"),
-    })
+    }, copy=False)
     log.info("read %d rows, %d distinct names, %d sources", len(out), len(names), len(sources))
     return out
 
@@ -570,14 +570,16 @@ def finish_products(pp: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settin
 # ----------------------------------------------------------------- driver
 def build(prices_root: Path, unit_script: str | None = None, since: date | None = None,
           until: date | None = None, settings: Settings | None = None,
-          out_dir: Path | None = None, write: bool = True, divisions: list[str] | None = None) -> dict:
+          out_dir: Path | None = None, write: bool = True, divisions: list[str] | None = None,
+          input_files: list[tuple[date, Path]] | None = None) -> dict:
     """Compute the index. `divisions` (e.g. ["01", "03"]) limits the run to some COICOP
     divisions; their files replace those of earlier runs, the others are kept."""
     s = settings or Settings()
     t0 = time.perf_counter()
     if since is None:              # nothing before the month preceding the reference is needed
         since = (pd.Timestamp(s.reference + "-01") - pd.offsets.MonthBegin(1)).date()
-    files = day_files(Path(prices_root) / "prices", since, until)
+    files = (day_files(Path(prices_root) / "prices", since, until) if input_files is None else
+             [(day, path) for day, path in input_files if day >= since and (until is None or day <= until)])
     if not files:
         raise FileNotFoundError(f"no price files under {Path(prices_root) / 'prices'}")
     log.info("reading %d days (%s to %s)", len(files), files[0][0], files[-1][0])
@@ -604,23 +606,26 @@ def build(prices_root: Path, unit_script: str | None = None, since: date | None 
     # official CPI, which counts them as unclassified)
     sub_cats = np.asarray(raw["sub_category_number"].cat.categories, dtype=object)
     sub_codes = raw["sub_category_number"].cat.codes.to_numpy()
-    unclassified = pd.Series(sub_cats[sub_codes] == "")
-    vc = raw.loc[unclassified.to_numpy(), "source_id"].value_counts()
-    uncl_by_source = {str(k): int(v) for k, v in vc[vc > 0].items()}
-    log.info("rows without a valid 7-digit item code: %d of %d (%.1f %%), %d sources",
-             int(unclassified.sum()), len(raw), 100 * unclassified.mean(), len(uncl_by_source))
+    uncl_by_source = {}
+    missing_codes = np.flatnonzero(sub_cats == "")
+    if len(missing_codes):
+        missing = np.isin(sub_codes, missing_codes)
+        counts = raw.loc[missing, "source_id"].value_counts()
+        uncl_by_source = {str(k): int(v) for k, v in counts[counts > 0].items()}
+    log.info("rows without a valid 7-digit item code: %d of %d, %d sources",
+             sum(uncl_by_source.values()), len(raw), len(uncl_by_source))
     # items never cross COICOP divisions: process division by division (2-digit item prefix),
     # not by data folder, because multi-category scrapers put several divisions in one folder
     div_of_code = np.array([c[:2] for c in sub_cats], dtype=object)      # "" for unclassified
     div_codes, div_names = pd.factorize(div_of_code)
-    division = div_codes[sub_codes]
-    for k, cat in sorted(enumerate(div_names), key=lambda x: x[1]):
-        if cat == "":
-            continue
-        sub = raw[division == k]
-        if sub.empty:
-            continue
+    division = div_codes[sub_codes] if len(div_names) > 1 else None
+    classified = sorted(((k, cat) for k, cat in enumerate(div_names) if cat), key=lambda entry: entry[1])
+    for position, (k, cat) in enumerate(classified):
+        sub = raw if len(div_names) == 1 else raw[division == k]
+        if position == len(classified) - 1:
+            raw = None
         daily, attrs = build_keys(sub, desc, name_keys, name_key_code)
+        del sub
         daily = carry_forward(daily, s.fill_days, last_day)
         monthly = monthly_sources(daily, attrs)
         all_monthly |= monthly
@@ -641,6 +646,7 @@ def build(prices_root: Path, unit_script: str | None = None, since: date | None 
                                                                           index=False)
             del pp
         log.info("division %s: %d products, %d daily rows", cat, len(attrs), len(daily))
+        del daily, attrs
     del raw
 
     results = {}
