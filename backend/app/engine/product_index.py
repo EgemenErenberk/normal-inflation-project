@@ -238,7 +238,7 @@ def read_days(files: list[tuple[date, Path]], divisions: set[str] | None = None)
         "in_index": attr["in_index"].to_numpy()[src],
         "day": take("day"),
         "price": take("price"),
-    })
+    }, copy=False)
     log.info("read %d rows, %d distinct names, %d sources", len(out), len(names), len(sources))
     return out
 
@@ -339,6 +339,37 @@ def carry_forward(daily: pd.DataFrame, fill_days: int, last_day: int) -> pd.Data
     return pd.concat([d, filled], ignore_index=True)
 
 
+def fill_intervals(daily: pd.DataFrame, fill_days: int, last_day: int) -> pd.DataFrame:
+    """Inclusive intervals of filled days. Observations take priority over fills."""
+    observed = daily[["kc", "day"]].sort_values(["kc", "day"])
+    start = observed.day.to_numpy() + 1
+    next_day = observed.groupby("kc", sort=False).day.shift(-1).fillna(last_day + 1)
+    end = np.minimum(next_day.to_numpy(dtype=np.int64) - 1, start + fill_days - 1)
+    valid = end >= start
+    return pd.DataFrame({"kc": observed.kc.to_numpy()[valid], "start": start[valid], "end": end[valid]})
+
+
+def filled_period_counts(intervals: pd.DataFrame, ptype: str) -> pd.DataFrame:
+    """Split a fill interval only at period boundaries, then count its days."""
+    keys = intervals.kc.to_numpy()
+    start, end = intervals.start.to_numpy(), intervals.end.to_numpy()
+    pieces = []
+    while len(start):
+        periods = period_codes(start, ptype)
+        if ptype == "week":
+            boundary = periods * 7 + _MONDAY0 + 6
+        else:
+            boundary = (periods + 1).astype("datetime64[M]").astype("datetime64[D]").astype(np.int64) - 1
+        stop = np.minimum(end, boundary)
+        pieces.append(pd.DataFrame({"kc": keys, "p": periods, "days_filled": stop - start + 1}))
+        remaining = stop < end
+        keys, start, end = keys[remaining], stop[remaining] + 1, end[remaining]
+    if not pieces:
+        return pd.DataFrame({"kc": pd.Series(dtype=intervals.kc.dtype), "p": pd.Series(dtype="int64"),
+                             "days_filled": pd.Series(dtype="int64")})
+    return pd.concat(pieces, ignore_index=True).groupby(["kc", "p"], as_index=False).days_filled.sum()
+
+
 # ----------------------------------------------------------------- periods (integer codes)
 _MONDAY0 = 4          # 1970-01-05 (day 4) is a Monday
 
@@ -394,7 +425,7 @@ def monthly_sources(daily: pd.DataFrame, attrs: pd.DataFrame) -> set[str]:
 
 # ----------------------------------------------------------------- steps 3-4: product prices
 def product_prices(daily: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settings,
-                   monthly: set[str]) -> pd.DataFrame:
+                   monthly: set[str], fills: pd.DataFrame | None = None) -> pd.DataFrame:
     pc = period_codes(daily["day"].to_numpy(), ptype)
     d = pd.DataFrame({"kc": daily["kc"].to_numpy(), "p": pc, "logp": daily["logp"].to_numpy(),
                       "filled": daily["filled"].to_numpy()})
@@ -405,7 +436,8 @@ def product_prices(daily: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Sett
     else:
         pp = (d[~d["filled"]].groupby(["kc", "p"], sort=False)
               .agg(logp=("logp", "mean"), days_observed=("logp", "size")).reset_index())
-        fl = d[d["filled"]].groupby(["kc", "p"]).size().rename("days_filled").reset_index()
+        fl = (filled_period_counts(fills, ptype) if fills is not None else
+              d[d["filled"]].groupby(["kc", "p"]).size().rename("days_filled").reset_index())
         pp = pp.merge(fl, on=["kc", "p"], how="left")
         pp["days_filled"] = pp["days_filled"].fillna(0).astype(np.int64)
         if ptype == "month":
@@ -442,6 +474,11 @@ def item_index(pp: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settings, l
               .reset_index())
     for c in ("n_matched", "n_matched_all", "n_outliers", "n_unit_basis"):
         out[c] = out[c].fillna(0).astype(np.int64)
+    first_attr = attrs.drop_duplicates("sub_category_number").set_index("sub_category_number")["in_index"]
+    return finalize_item_index(out, first_attr, ptype, s, last_day, products=v)
+
+
+def finalize_item_index(out, first_attr, ptype, s, last_day, products=None, bridge_lookup=None):
     prev_n = out[["item", "p", "n_products"]].rename(columns={"n_products": "n_prev"})
     prev_n["p"] = prev_n["p"] + 1
     out = out.merge(prev_n, on=["item", "p"], how="left")
@@ -454,7 +491,7 @@ def item_index(pp: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settings, l
     # chaining from the reference period (R3, R5, R8), with optional bridging over gaps
     ref = reference_code(s.reference, ptype)
     out = out[out["p"] >= ref].sort_values(["item", "p"]).reset_index(drop=True)
-    out = chain(out, v, ptype, s)
+    out = chain(out, products, ptype, s, bridge_lookup=bridge_lookup)
     out["comparable"] = out["ref_p"] == ref
     out["change_prev"] = np.where(out["p"] == out["ref_p"], np.nan, (out["link"] - 1) * 100)
     out["bridged_from"] = out["anchor_p"].map(lambda c: period_label(c, ptype) if c >= 0 else None)
@@ -463,9 +500,8 @@ def item_index(pp: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settings, l
     out["is_complete"] = out["p"].map(ends) + s.complete_after_days <= last_day
     out["period"] = out["p"].map(labels)
     out["ref_period"] = out["ref_p"].map(labels)
-    first_attr = attrs.drop_duplicates("sub_category_number").set_index("sub_category_number")
     out["category"] = out["item"].str[:2]
-    out["in_index"] = out["item"].map(first_attr["in_index"])
+    out["in_index"] = out["item"].map(first_attr)
     out["sub_category_number"] = out["item"]
     out["period_type"] = ptype
     return out[ITEM_COLUMNS]
@@ -492,14 +528,14 @@ def bridge_periods(ptype: str, s: Settings) -> int:
     return max(1, s.bridge_days // (30 if ptype == "month" else 7))
 
 
-def chain(out: pd.DataFrame, v: pd.DataFrame, ptype: str, s: Settings) -> pd.DataFrame:
+def chain(out: pd.DataFrame, v: pd.DataFrame, ptype: str, s: Settings, bridge_lookup=None) -> pd.DataFrame:
     """Chain the links of each item (rows sorted by item, period). Adds index, segment,
     ref_p, gap and anchor_p (period a bridged link starts from, -1 otherwise)."""
     max_d = bridge_periods(ptype, s)
     log_band = np.log(s.band)
     # rows of each (item, period), looked up directly: filtering a whole item per bridge
     # attempt took hours on large weekly items (division 13)
-    if max_d:
+    if max_d and bridge_lookup is None:
         kc_all, lp_all = v["kc"].to_numpy(), v["logp"].to_numpy()
         rows_of = v.groupby(["item", "p"], sort=False).indices
     else:
@@ -522,14 +558,18 @@ def chain(out: pd.DataFrame, v: pd.DataFrame, ptype: str, s: Settings) -> pd.Dat
             if ps[a] == p - 1:
                 ok, ll = bool(ok_direct[i]), ll_direct[i]
             elif p - ps[a] <= max_d:                      # bridged link: anchor -> p directly
-                ra, rb = rows_of.get((items[i], ps[a]), []), rows_of.get((items[i], p), [])
-                _, ia, ib = np.intersect1d(kc_all[ra], kc_all[rb], assume_unique=True, return_indices=True)
-                rel = lp_all[np.asarray(rb)[ib]] - lp_all[np.asarray(ra)[ia]]
-                rel = rel[np.abs(rel) <= log_band]
-                ok = bool(link_passes(len(rel), n_prod[a], n_prod[i], s))
+                if bridge_lookup is None:
+                    ra, rb = rows_of.get((items[i], ps[a]), []), rows_of.get((items[i], p), [])
+                    _, ia, ib = np.intersect1d(kc_all[ra], kc_all[rb], assume_unique=True, return_indices=True)
+                    rel = lp_all[np.asarray(rb)[ib]] - lp_all[np.asarray(ra)[ia]]
+                    rel = rel[np.abs(rel) <= log_band]
+                    matches, bridge_mean = len(rel), float(rel.mean()) if len(rel) else None
+                else:
+                    matches, bridge_mean = bridge_lookup(items[i], int(ps[a]), int(p), float(log_band))
+                ok = bool(link_passes(matches, n_prod[a], n_prod[i], s))
                 if ok:
-                    ll = float(rel.mean())
-                    anchor_p[i], n_matched[i], n_prev[i] = ps[a], len(rel), n_prod[a]
+                    ll = bridge_mean
+                    anchor_p[i], n_matched[i], n_prev[i] = ps[a], matches, n_prod[a]
                     link[i] = np.exp(ll)
             link_ok[i] = ok
         if ok:
@@ -570,22 +610,31 @@ def finish_products(pp: pd.DataFrame, attrs: pd.DataFrame, ptype: str, s: Settin
 # ----------------------------------------------------------------- driver
 def build(prices_root: Path, unit_script: str | None = None, since: date | None = None,
           until: date | None = None, settings: Settings | None = None,
-          out_dir: Path | None = None, write: bool = True, divisions: list[str] | None = None) -> dict:
+          out_dir: Path | None = None, write: bool = True, divisions: list[str] | None = None,
+          input_files: list[tuple[date, Path]] | None = None, stage_callback=None) -> dict:
     """Compute the index. `divisions` (e.g. ["01", "03"]) limits the run to some COICOP
     divisions; their files replace those of earlier runs, the others are kept."""
     s = settings or Settings()
+    def stage(event, **counts):
+        if stage_callback is not None:
+            stage_callback(event, **counts)
+
     t0 = time.perf_counter()
     if since is None:              # nothing before the month preceding the reference is needed
         since = (pd.Timestamp(s.reference + "-01") - pd.offsets.MonthBegin(1)).date()
-    files = day_files(Path(prices_root) / "prices", since, until)
+    files = (day_files(Path(prices_root) / "prices", since, until) if input_files is None else
+             [(day, path) for day, path in input_files if day >= since and (until is None or day <= until)])
     if not files:
         raise FileNotFoundError(f"no price files under {Path(prices_root) / 'prices'}")
     log.info("reading %d days (%s to %s)", len(files), files[0][0], files[-1][0])
+    stage("read_days_begin", files=len(files))
     raw = read_days(files, set(divisions) if divisions else None)
+    stage("read_days_done", observations=len(raw))
     last_day = int(np.datetime64(files[-1][0], "D").astype(np.int64))
     unit_mod = load_unit_module(unit_script)
     names = pd.Series(raw["product_name"].cat.categories)
     log.info("describing %d distinct product names", len(names))
+    stage("describe_names_begin", distinct_names=len(names))
     desc = describe_names(names, unit_mod)
     name_key_code, name_keys = pd.factorize(desc["basis"] + "::" + desc["unit"] + "::" + desc["base_key"])
     name_keys = np.asarray(name_keys, dtype=object)
@@ -604,29 +653,39 @@ def build(prices_root: Path, unit_script: str | None = None, since: date | None 
     # official CPI, which counts them as unclassified)
     sub_cats = np.asarray(raw["sub_category_number"].cat.categories, dtype=object)
     sub_codes = raw["sub_category_number"].cat.codes.to_numpy()
-    unclassified = pd.Series(sub_cats[sub_codes] == "")
-    vc = raw.loc[unclassified.to_numpy(), "source_id"].value_counts()
-    uncl_by_source = {str(k): int(v) for k, v in vc[vc > 0].items()}
-    log.info("rows without a valid 7-digit item code: %d of %d (%.1f %%), %d sources",
-             int(unclassified.sum()), len(raw), 100 * unclassified.mean(), len(uncl_by_source))
+    uncl_by_source = {}
+    missing_codes = np.flatnonzero(sub_cats == "")
+    if len(missing_codes):
+        missing = np.isin(sub_codes, missing_codes)
+        counts = raw.loc[missing, "source_id"].value_counts()
+        uncl_by_source = {str(k): int(v) for k, v in counts[counts > 0].items()}
+    log.info("rows without a valid 7-digit item code: %d of %d, %d sources",
+             sum(uncl_by_source.values()), len(raw), len(uncl_by_source))
     # items never cross COICOP divisions: process division by division (2-digit item prefix),
     # not by data folder, because multi-category scrapers put several divisions in one folder
     div_of_code = np.array([c[:2] for c in sub_cats], dtype=object)      # "" for unclassified
     div_codes, div_names = pd.factorize(div_of_code)
-    division = div_codes[sub_codes]
-    for k, cat in sorted(enumerate(div_names), key=lambda x: x[1]):
-        if cat == "":
-            continue
-        sub = raw[division == k]
-        if sub.empty:
-            continue
+    division = div_codes[sub_codes] if len(div_names) > 1 else None
+    classified = sorted(((k, cat) for k, cat in enumerate(div_names) if cat), key=lambda entry: entry[1])
+    for position, (k, cat) in enumerate(classified):
+        sub = raw if len(div_names) == 1 else raw[division == k]
+        if position == len(classified) - 1:
+            raw = None
+        stage("build_keys_begin", observations=len(sub))
         daily, attrs = build_keys(sub, desc, name_keys, name_key_code)
+        del sub
+        observed_rows = len(daily)
+        stage("carry_forward_begin", observed_rows=observed_rows, products=len(attrs))
         daily = carry_forward(daily, s.fill_days, last_day)
+        stage("monthly_sources_begin", daily_rows=len(daily), filled_days=len(daily) - observed_rows)
         monthly = monthly_sources(daily, attrs)
         all_monthly |= monthly
         for ptype in s.periods:
+            stage("product_prices_begin", kind=ptype, sources=len(monthly))
             pp = product_prices(daily, attrs, ptype, s, monthly)
+            stage("item_index_begin", kind=ptype, product_rows=len(pp))
             ii = item_index(pp, attrs, ptype, s, last_day)
+            stage("finish_products_begin", kind=ptype, item_rows=len(ii))
             parts[ptype]["item_index"].append(ii)
             if write:
                 d = out_root / f"item_index_{ptype}"
@@ -641,6 +700,7 @@ def build(prices_root: Path, unit_script: str | None = None, since: date | None 
                                                                           index=False)
             del pp
         log.info("division %s: %d products, %d daily rows", cat, len(attrs), len(daily))
+        del daily, attrs
     del raw
 
     results = {}
@@ -669,6 +729,7 @@ def build(prices_root: Path, unit_script: str | None = None, since: date | None 
     if write:
         (out_root / "index_run_info.json").write_text(json.dumps(info, indent=2, default=str), encoding="utf-8")
         log.info("written to %s in %.1f s", out_root, info["seconds"])
+    stage("calculation_done")
     return {"results": results, "info": info}
 
 

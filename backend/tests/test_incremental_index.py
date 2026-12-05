@@ -1,0 +1,162 @@
+from datetime import date, timedelta
+import json
+from pathlib import Path
+import shutil
+
+import pandas as pd
+import pytest
+
+from backend.app.engine import bounded_product_index, product_index
+from backend.app.services import incremental_index as incremental
+
+BASE = "2026-11"
+
+
+def observations(until):
+    start = date(2026, 10, 1)
+    rows = []
+    for offset in range((until - start).days + 1):
+        day = start + timedelta(days=offset)
+        for source, item, name, series in (
+            ("01", "0111393", "Pirinç 500 g", "shop"),
+            ("08", "0111393", "Pirinç 1 kg", "remote"),
+            ("08", "0831001", "Phone", "remote"),
+            ("08", "0111393", "Sparse", "monthly"),
+        ):
+            if series == "monthly" and day.day not in (2, 21):
+                continue
+            rows.append(dict(group=source, date=day, price=10 + day.month, product_name=name,
+                             source_id=series, store=series, category=source,
+                             sub_category_number=item, in_index=True))
+    return pd.DataFrame(rows)
+
+
+def snapshot(rows, stage):
+    stage.mkdir()
+    for (source, item, day), frame in rows.groupby(["group", "sub_category_number", "date"]):
+        target = stage / f"source-{source}" / item[:2] / day.isoformat() / "part.parquet"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            frame = pd.concat([pd.read_parquet(target), frame.drop(columns="group")], ignore_index=True)
+        frame.drop(columns="group", errors="ignore").to_parquet(target, index=False)
+    return stage
+
+
+def prepare(snapshot):
+    def copy(stage, budget):
+        shutil.copytree(snapshot, stage, dirs_exist_ok=True)
+        budget()
+        return {code: {"status": "ok"} for code in ("01", "08")}, 0
+    return copy
+
+
+def run(root, stage, until, **kwargs):
+    return incremental.reconcile(root, prepare(stage), base=BASE, until=until,
+                                 scratch_mib=16, disk_mib=64, **kwargs)
+
+
+def assert_full(root, stage, version, work):
+    for division in ("01", "08"):
+        files = sorted((part for key, parts in incremental.files_for(stage).items() if key[-1] == division
+                        for part in parts), key=lambda part: part[0])
+        if not files:
+            continue
+        work.mkdir(exist_ok=True)
+        bounded_product_index.build(work, incremental.UNIT, out_dir=work, divisions=[division], input_files=files,
+                                    settings=product_index.Settings(reference=BASE, periods=("month",)))
+        for artifact in incremental.ARTIFACTS:
+            path = Path(artifact) / f"division={division}.parquet"
+            expected = pd.read_parquet(work / path)
+            actual = pd.read_parquet(root / "versions" / version / path)
+            pd.testing.assert_frame_equal(expected, actual, rtol=1e-12, atol=1e-12)
+
+
+def test_incremental_lifecycle_matches_full(tmp_path):
+    nov = date(2026, 11, 29)
+    root = tmp_path / "state"
+    rows = observations(nov)
+    original = snapshot(rows, tmp_path / "initial")
+    initial = run(root, original, nov)
+    assert set(initial["calculated"]) == {"01", "08"}
+    assert_full(root, original, initial["version"], tmp_path / "full-initial")
+    unchanged = run(root, original, nov)
+    assert unchanged["status"] == "unchanged"
+    assert unchanged["version"] == initial["version"] and not unchanged["calculated"]
+
+    dec = date(2026, 12, 2)
+    daily_rows = observations(date(2026, 11, 30))
+    next_day = snapshot(daily_rows, tmp_path / "next-day")
+    daily = run(root, next_day, date(2026, 11, 30))
+    assert_full(root, next_day, daily["version"], tmp_path / "full-next-day")
+    rows = observations(dec)
+    next_month = snapshot(rows, tmp_path / "next")
+    latest = run(root, next_month, dec)
+    assert_full(root, next_month, latest["version"], tmp_path / "full-next")
+
+    october = rows.date.eq(date(2026, 10, 2))
+    rows.loc[october & rows.product_name.eq("Pirinç 500 g"), "price"] = 17
+    rows = rows.loc[~(october & rows.product_name.eq("Pirinç 1 kg"))].copy()
+    added = rows.loc[october & rows.product_name.eq("Pirinç 500 g")].copy()
+    added["product_name"] = "Pirinç 1 kg"  # new historical same-source package collision
+    added["price"] = 35
+    # Cross the median source-frequency threshold over the whole history.
+    cadence = pd.concat([rows.loc[october & rows.source_id.eq("monthly")].assign(date=date(2026, month, day))
+                         for month in (10, 11) for day in (3, 4, 5)], ignore_index=True)
+    corrected = snapshot(pd.concat([rows, added, cadence]), tmp_path / "corrected")
+    correction = run(root, corrected, dec)
+    assert set(correction["calculated"]) == {"01"}
+    state = json.loads((root / "versions" / correction["version"] / "state.json").read_text())
+    assert "monthly" not in state["divisions"]["01"]["monthly_sources"]
+    assert_full(root, corrected, correction["version"], tmp_path / "full-corrected")
+
+    rows.loc[rows.product_name.eq("Pirinç 1 kg"), "sub_category_number"] = "0831001"
+    reclassified = snapshot(rows, tmp_path / "reclassified")
+    result = run(root, reclassified, dec)
+    assert set(result["calculated"]) == {"01", "08"}
+    assert_full(root, reclassified, result["version"], tmp_path / "full-reclassified")
+
+
+def test_interruption_disk_budget_and_lock_keep_current_version(tmp_path, monkeypatch):
+    until = date(2026, 11, 29)
+    root = tmp_path / "state"
+    source = snapshot(observations(until), tmp_path / "source")
+    initial = run(root, source, until)
+    pointer = root / "current.json"
+    with incremental.exclusive(root), pytest.raises(RuntimeError, match="state lock"):
+        run(root, source, until)
+    with pytest.raises(OSError, match="disk budget"):
+        incremental.reconcile(root, prepare(source), base=BASE, until=until, scratch_mib=16, disk_mib=1, force=True)
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise KeyboardInterrupt
+        patch.setattr(bounded_product_index, "build", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            run(root, source, until, force=True)
+    assert json.loads(pointer.read_text())["version"] == initial["version"]
+    pending = root / ".pending"
+    pending.mkdir()
+    abandoned = "a" * 32
+    (pending / "candidate-id").write_text(abandoned, encoding="ascii")
+    orphan = root / "versions" / abandoned
+    orphan.mkdir()
+    assert run(root, source, until)["status"] == "unchanged"
+    assert not pending.exists() and not orphan.exists()
+
+
+def test_verified_empty_source_snapshot_removes_all_previous_artifacts(tmp_path):
+    until = date(2026, 11, 29)
+    root = tmp_path / "state"
+    source = snapshot(observations(until), tmp_path / "source")
+    initial = run(root, source, until)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "extraction.json").write_text(json.dumps({
+        "base": BASE, "from": "2026-10-01", "until": str(until),
+        "source_groups": {code: {"status": "no_classified_prices", "classified_observations": 0, "staged_bytes": 0}
+                          for code in ("01", "08")},
+    }))
+    prepared = incremental.staged_snapshot(empty, BASE, until, 128, None, False)
+    result = incremental.reconcile(root, prepared, base=BASE, until=until, scratch_mib=16, disk_mib=64)
+    assert initial["version"] != result["version"]
+    assert not list((root / "versions" / result["version"]).rglob("*.parquet"))
+    assert list((root / "versions" / initial["version"]).rglob("*.parquet"))
