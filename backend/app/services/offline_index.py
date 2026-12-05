@@ -22,13 +22,15 @@ ALL_CODES = {f"{number:02d}" for number in range(1, 14)}
 UNIT_SCRIPT = Path(reference.__file__).with_name("unit_normalization_2026_EN.py")
 
 
-def scan(root, base, until, batch_rows, expected_rows=None, expected_bytes=None, extraction_confirmed=False):
+def scan(root, base, until, batch_rows, expected_rows=None, expected_bytes=None, extraction_confirmed=False,
+         *, allow_empty=False):
     single_source = root.name.startswith("source-") and root.is_dir()
     sources = [root] if single_source else sorted(path for path in root.glob("source-*") if path.is_dir())
-    if not sources or any(not CODE.fullmatch(path.name.removeprefix("source-")) for path in sources):
-        raise ValueError("Supply source-NN or a stage containing source-NN directories")
     manifest_path = (root.parent if single_source else root) / "extraction.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else None
+    if ((not sources and not (allow_empty and manifest))
+            or any(not CODE.fullmatch(path.name.removeprefix("source-")) for path in sources)):
+        raise ValueError("Supply source-NN or a stage containing source-NN directories")
     start = (pd.Period(base, freq="M") - 1).start_time.date()
     selected = {source.name.removeprefix("source-") for source in sources}
     declared = {}
@@ -39,6 +41,8 @@ def scan(root, base, until, batch_rows, expected_rows=None, expected_bytes=None,
         if (manifest["base"], manifest["from"], manifest["until"]) != (base, start.isoformat(), until.isoformat()):
             raise ValueError("Requested period differs from the extraction manifest")
         groups = manifest["source_groups"]
+        if not groups or any(not CODE.fullmatch(code) for code in groups):
+            raise ValueError("Invalid source groups in extraction manifest")
         if selected - groups.keys():
             raise ValueError("Unlisted source directory in the extraction stage")
         if not single_source:
@@ -98,7 +102,7 @@ def scan(root, base, until, batch_rows, expected_rows=None, expected_bytes=None,
         raise ValueError("Staged per-source counts differ from the extraction manifest")
     if sum(counts.values()) != expected_rows or (expected_bytes is not None and bytes_read != expected_bytes):
         raise ValueError(f"Staged totals differ from expected count or bytes: {sum(counts.values())} rows, {bytes_read} bytes")
-    if not files:
+    if not files and not allow_empty:
         raise ValueError("No staged observations")
     for parts in files.values():
         parts.sort(key=lambda part: part[0])

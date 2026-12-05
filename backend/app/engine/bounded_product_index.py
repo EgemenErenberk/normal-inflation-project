@@ -361,6 +361,7 @@ def build(prices_root, unit_script=None, *, settings=None, out_dir, divisions, i
                 "settings": asdict(s), "divisions": divisions, "monthly_sources": sorted(monthly),
                 "unclassified_rows_by_source": {}, "periods": periods, "observations": observations,
                 "scratch_peak_bytes": monitor.scratch_peak, "calculation": "disk_backed",
+                "products": products,
                 "peak_rss_mib": monitor.peak_rss_mib,
                 "cpu_seconds": round(time.process_time() - monitor.cpu, 3),
                 "seconds": round(time.perf_counter() - monitor.wall, 3)}

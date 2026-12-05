@@ -34,6 +34,8 @@ Kaynak 10 regresyonu, kaynak 08 çevrimdışı deneyi ve PostgreSQL uçtan uca �
 
 ## Artımlı hesap tasarımı
 
+Uygulanan Faz 3 durum biçimi, mutabakat kuralları ve Linux doğrulaması [artımlı motor rehberinde](incremental-engine.md) belgelenmiştir.
+
 Kaynak ve ay başına veriyi veya yeniden kullanılabilir aylık ara çıktıyı, sorgu penceresini, kaynak doğrulama durumunu ve girdi özetini kaydedin. Checkpoint ancak tüm gerekli kaynaklar ve hesap çıktıları doğrulandıktan sonra ilerlesin. Geç gelen kayıt ve geçmiş güncelleme için ingestion dosyası kimliği, `blob_sha` ve aktarım zamanını inceleyin. Kayıt defteri dışında değiştirilen ham fiyatlar için güvenilir satır düzeyi değişiklik akışı doğrulanana kadar bu sinyaller tek başına yeterli değildir. Kaynak ve ay bölümlerini döngüyle yeniden okuyup içerik özetini karşılaştırın. Etkilenen kanonik kalemleri ve bağımlı bağlantıları ilk değişen aydan ileri yeniden hesaplayın. Gözlem sıklığı, paket çakışması veya sınıflama değişirse ilgili kaynak ve kalemin tarihçesini genişletin. Düzenli tam yeniden hesaplamayla sayısal eşitliği doğrulayın. Güvenilir değişiklik işareti olmayan bölümlerde tam yeniden hesaplama güvenli geri dönüş yolu olarak kalır.
 
 ## Üretim otomasyonu tasarımı
