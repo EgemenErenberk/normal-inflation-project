@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily inflation publication
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 Europe/Istanbul
+Persistent=true
+Unit=inflation-publication.service
+
+[Install]
+WantedBy=timers.target

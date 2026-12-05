@@ -34,11 +34,15 @@ Kaynak 10 regresyonu, kaynak 08 çevrimdışı deneyi ve PostgreSQL uçtan uca �
 
 ## Artımlı hesap tasarımı
 
+Faz 4.1'in fiziksel disk hesabı, kalıcı checkpoint ve yeniden başlatma komutları [disk ve kurtarma rehberinde](disk-checkpoint-recovery.md).
+
 Uygulanan Faz 3 durum biçimi, mutabakat kuralları ve Linux doğrulaması [artımlı motor rehberinde](incremental-engine.md) belgelenmiştir.
 
 Kaynak ve ay başına veriyi veya yeniden kullanılabilir aylık ara çıktıyı, sorgu penceresini, kaynak doğrulama durumunu ve girdi özetini kaydedin. Checkpoint ancak tüm gerekli kaynaklar ve hesap çıktıları doğrulandıktan sonra ilerlesin. Geç gelen kayıt ve geçmiş güncelleme için ingestion dosyası kimliği, `blob_sha` ve aktarım zamanını inceleyin. Kayıt defteri dışında değiştirilen ham fiyatlar için güvenilir satır düzeyi değişiklik akışı doğrulanana kadar bu sinyaller tek başına yeterli değildir. Kaynak ve ay bölümlerini döngüyle yeniden okuyup içerik özetini karşılaştırın. Etkilenen kanonik kalemleri ve bağımlı bağlantıları ilk değişen aydan ileri yeniden hesaplayın. Gözlem sıklığı, paket çakışması veya sınıflama değişirse ilgili kaynak ve kalemin tarihçesini genişletin. Düzenli tam yeniden hesaplamayla sayısal eşitliği doğrulayın. Güvenilir değişiklik işareti olmayan bölümlerde tam yeniden hesaplama güvenli geri dönüş yolu olarak kalır.
 
 ## Üretim otomasyonu tasarımı
+
+Atomik yayıncı, API sürüm seçimi ve kullanıcı hizmeti şablonları [Faz 4 yayın rehberinde](inflation-publication.md) yer alır.
 
 `~/inflation-runtime/{benchmarks,cache,results,staging,logs}` Git dışında kalır. Çalıştırıcı, kimlik bilgilerini loglara yazmadan üç saniye zaman aşımlı salt okunur bağlantı kontrolü yapar. `flock` ile tek çalışma sağlar. Benzersiz staging dizinine üretir ve beklenen kaynaklar, pencereler, sonlu değerler, dosya şemaları ve hesap eşitliğini kontrol eder. Bir aşama başarısızsa geçerli eski yayın kullanılmaya devam eder.
 

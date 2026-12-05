@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 import json
+import os
 from pathlib import Path
 import shutil
 
@@ -8,6 +9,7 @@ import pytest
 
 from backend.app.engine import bounded_product_index, product_index
 from backend.app.services import incremental_index as incremental
+from backend.app.services.index_checkpoints import DiskBudget, MIB, usage
 
 BASE = "2026-11"
 
@@ -134,7 +136,7 @@ def test_interruption_disk_budget_and_lock_keep_current_version(tmp_path, monkey
             run(root, source, until, force=True)
     assert json.loads(pointer.read_text())["version"] == initial["version"]
     pending = root / ".pending"
-    pending.mkdir()
+    pending.mkdir(exist_ok=True)
     abandoned = "a" * 32
     (pending / "candidate-id").write_text(abandoned, encoding="ascii")
     orphan = root / "versions" / abandoned
@@ -160,3 +162,133 @@ def test_verified_empty_source_snapshot_removes_all_previous_artifacts(tmp_path)
     assert initial["version"] != result["version"]
     assert not list((root / "versions" / result["version"]).rglob("*.parquet"))
     assert list((root / "versions" / initial["version"]).rglob("*.parquet"))
+
+
+def test_disk_accounting_hard_links_and_filesystem_floor(tmp_path):
+    root = tmp_path / "state"
+    original = root / "versions" / "data"
+    linked = root / ".pending" / "data"
+    original.parent.mkdir(parents=True)
+    linked.parent.mkdir()
+    original.write_bytes(b"x" * MIB)
+    os.link(original, linked)
+    charged = usage((original.parent, linked.parent))
+    assert charged["versions"] >= MIB
+    assert charged[".pending"] < MIB
+    available = shutil.disk_usage(root).free
+    budget = DiskBudget(root, 64 * MIB, available + MIB)
+    with pytest.raises(OSError, match="filesystem_free_bytes - additional_bytes < minimum_free_bytes"):
+        budget()
+
+
+def test_extraction_budget_failure_reports_measured_condition(tmp_path):
+    root = tmp_path / "state"
+
+    def oversized(stage, disk):
+        (stage / "oversized").write_bytes(b"x" * (2 * MIB))
+        disk()
+        raise AssertionError("oversized input was accepted")
+
+    with pytest.raises(OSError, match=r"allocated_bytes \+ additional_bytes > budget_bytes.*filesystem_free_bytes"):
+        incremental.reconcile(root, oversized, base=BASE, until=date(2026, 11, 30), disk_mib=1)
+    assert not (root / "current.json").exists()
+    assert not (root / ".pending" / "extraction.json").exists()
+
+
+@pytest.mark.parametrize("corrupt_checkpoint", [False, True])
+def test_sealed_snapshot_and_completed_division_survive_calculation_failure(tmp_path, monkeypatch, corrupt_checkpoint):
+    until = date(2026, 11, 29)
+    source = snapshot(observations(until), tmp_path / "source")
+    root = tmp_path / "state"
+    capture = prepare(source)
+    captures, divisions = [], []
+    build = bounded_product_index.build
+
+    def provider(stage, budget):
+        captures.append(stage)
+        return capture(stage, budget)
+
+    provider.checkpoint_identity = {"kind": "test", "sources": ["01", "08"]}
+
+    def interrupt(*args, **kwargs):
+        division = kwargs["divisions"][0]
+        divisions.append(division)
+        if len(divisions) == 2:
+            with (args[0] / "scratch-simulation").open("wb") as stream:
+                for _ in range(8):
+                    stream.write(b"x" * MIB)
+            kwargs["check_disk"](True)
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(bounded_product_index, "build", interrupt)
+    options = dict(base=BASE, until=until, scratch_mib=16, disk_mib=8)
+    with pytest.raises(OSError, match=r'disk budget exceeded.*"division": "08".*"phase": "calculation"'):
+        incremental.reconcile(root, provider, **options)
+    assert not (root / "current.json").exists()
+    assert (root / ".pending" / "extraction.json").is_file()
+    saved = root / ".pending" / "divisions" / "01"
+    assert (saved / "result.json").is_file()
+    if corrupt_checkpoint:
+        (saved / "item_index_month" / "division=01.parquet").write_bytes(b"corrupt")
+    result = incremental.reconcile(root, provider, **options)
+    assert len(captures) == 1
+    assert divisions == (["01", "08", "01", "08"] if corrupt_checkpoint else ["01", "08", "08"])
+    assert result["reused_calculation_checkpoints"] == ([] if corrupt_checkpoint else ["01"])
+    assert_full(root, source, result["version"], tmp_path / "full")
+
+
+def test_postgres_partial_extraction_is_revalidated_and_retention_keeps_active(tmp_path, monkeypatch):
+    from backend.app.services import postgres_index
+
+    until = date(2026, 11, 30)
+    root = tmp_path / "state"
+    calls = []
+    interrupted = True
+    change = False
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, *_):
+            return None
+
+    def extract(db, period, sources, cutoff, cache, batch_rows, entries, metadata):
+        code, = sources
+        calls.append((code, str(period)))
+        if interrupted and code == "02":
+            raise RuntimeError("connection interrupted")
+        if change and code == "02":
+            return
+        day = period.start_time.date().replace(day=2)
+        frame = pd.DataFrame([dict(date=day, product_name=f"Product {code}", price=12.0 if change else 10.0,
+                                   source_id=code, store=code, category=code, sub_category_number="0111393",
+                                   in_index=True)])
+        yield frame
+        yield frame
+
+    monkeypatch.setattr(postgres_index, "SessionLocal", Session)
+    monkeypatch.setattr(postgres_index, "extract_month", extract)
+    sources = {f"{number:02d}" for number in range(1, 14)}
+    config = dict(base=BASE, until=until, scratch_mib=8, disk_mib=64, keep_versions=1)
+    provider = incremental.postgres_snapshot(BASE, until, sources, 30, 8192, 8)
+    with pytest.raises(RuntimeError, match="connection interrupted"):
+        incremental.reconcile(root, provider, **config)
+    assert (root / ".pending" / "captures" / "01-2026-10" / "partition.json").is_file()
+    assert not (root / ".pending" / "extraction.json").exists()
+    interrupted = False
+    first = incremental.reconcile(root, provider, **config)
+    assert calls.count(("01", "2026-10")) == 2  # fresh transaction revalidated the old checkpoint
+    assert first["database_rows_extracted"] == 52
+    current = root / "versions" / first["version"]
+    assert incremental.read_json(current / "state.json")["coverage"]["scope"] == "all_source_groups"
+    assert len(list((current / "inputs" / "source-01" / "01" / "2026-10-02").glob("*.parquet"))) == 1
+    change = True
+    second = incremental.reconcile(root, provider, **config)
+    next_version = root / "versions" / second["version"]
+    assert incremental.read_json(root / "current.json")["version"] == second["version"]
+    assert not (next_version / "inputs" / "source-02").exists()
+    assert not current.exists()

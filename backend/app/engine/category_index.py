@@ -1,17 +1,20 @@
 """Materialize division statistics from the existing monthly product engine outputs."""
 
 import argparse
+from contextlib import closing
+import sqlite3
 import json
 import math
 from datetime import datetime, timezone
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 
 from .common_basket import leaf_weights
-from .product_index import Settings, link_passes
+from .product_index import link_passes
+from .publication_metadata import GROUPS, category_settings, metadata as engine_metadata
 
 ROOT = Path(__file__).resolve().parents[3]
 BASE = "2026-02"
@@ -22,8 +25,7 @@ def as_month(value):
 
 
 def read_engine(path, audit=None):
-    metadata = json.loads((path / "groups.json").read_text(encoding="utf-8"))
-    info = json.loads((path / "index_run_info.json").read_text(encoding="utf-8"))
+    metadata, info = engine_metadata(path)
     sources = metadata["source_groups"]
     audit_failures = set()
     if audit is not None:
@@ -37,15 +39,16 @@ def read_engine(path, audit=None):
             source = sources.setdefault(group, {"status": "not_requested"})
             source.setdefault("first_observed_by_month", {})[audited_month] = rows.first_day.min()
             source.setdefault("last_observed_by_month", {})[audited_month] = rows.last_day.max()
-    failures = sorted(code for code, source in sources.items()
-                      if source["status"] not in {"ok", "no_classified_prices"})
-    window_known = "until" in metadata and len(sources) == 13
+    failures = sorted((GROUPS - sources.keys()) | {code for code, source in sources.items()
+                      if source["status"] not in {"ok", "no_classified_prices"}})
+    window_known = "until" in metadata and sources.keys() == GROUPS
     context = {
         "first": metadata.get("from", info["first_day"]), "last": metadata.get("until", info["last_day"]),
         "calculated": info["run_at"], "failures": failures, "window_known": window_known,
         "sources": sources, "wait": info["settings"]["complete_after_days"], "audit_failures": audit_failures,
+        "observations": metadata.get("canonical_observations", sources),
     }
-    settings = Settings(link_base=info["settings"]["link_base"], link_share=info["settings"]["link_share"])
+    settings = category_settings(info)
     return context, settings
 
 
@@ -67,9 +70,20 @@ def results_from_engine(products, context, settings, leaves, names=None):
     retained["log_relative"] = np.log(retained.relative)
     links = retained.groupby(["period", code]).log_relative.agg(["size", "mean"])
     periods = sorted(products.period.unique())
+    def product_counts(month, division, used):
+        frame = products.loc[products.period.eq(month)]
+        rows = frame.loc[frame[code].str.startswith(division)]
+        selected = retained.loc[retained.period.eq(month) & retained[code].isin(used)]
+        return (int(rows.key.nunique()) if not rows.empty else None, int(selected.key.nunique()))
+    yield from results_from_stats(observed, counts, outlier_counts, links, periods, product_counts, context,
+                                 settings, leaves, names)
+
+
+def results_from_stats(observed, counts, outlier_counts, links, periods, product_counts, context,
+                       settings, leaves, names):
     groups = dict(tuple(leaves.groupby(leaves.index.str[:2])))
     children = {division: dict(tuple(frame.groupby(frame.index.str[:3]))) for division, frame in groups.items()}
-    for month, frame in products.groupby("period"):
+    for month in periods:
         period = as_month(month)
         previous = str(period - 1)
         prior = month_counts(counts, previous)
@@ -97,23 +111,21 @@ def results_from_engine(products, context, settings, leaves, names=None):
                            and pd.Timestamp(context["last"]) >= period.end_time.normalize())
         window_complete = calendar_window and pd.Timestamp(context["last"]) >= (
             period.end_time.normalize() + pd.Timedelta(days=context["wait"]))
-        selected = retained.loc[retained.period.eq(month)]
         for division, weighted in groups.items():
             subset = stats.loc[weighted.index]
             total = float(subset.weight_pct.sum())
             used = subset.loc[subset.relative.notna()]
             common_weight = float(used.weight_pct.sum())
             coverage = 100 * common_weight / total
-            rows = frame.loc[frame[code].str.startswith(division)]
-            tracked = selected.loc[selected[code].isin(used.index), "key"].nunique()
+            observed_count, tracked = product_counts(month, division, used.index)
             monthly = 100 * math.fsum(used.weight_pct * (used.relative - 1)) / common_weight if common_weight else None
-            source = context["sources"].get(division, {})
+            source = context.get("observations", context["sources"]).get(division, {})
             def observation_range(target):
                 return {
                     "start": source.get("first_observed_by_month", {}).get(target),
                     "end": source.get("last_observed_by_month", {}).get(target),
                 }
-            status = ("unavailable" if rows.empty else "insufficient_data" if monthly is None
+            status = ("unavailable" if observed_count is None else "insufficient_data" if monthly is None
                       else "preliminary" if not window_complete else "partial_coverage"
                       if not math.isclose(coverage, 100) else "complete")
             def rate(part):
@@ -131,7 +143,7 @@ def results_from_engine(products, context, settings, leaves, names=None):
                 "previous_period_coverage": 100 * subset.loc[subset.index.isin(prior.index), "weight_pct"].sum() / total if previous in periods else None,
                 "current_period_coverage": 100 * subset.loc[subset.index.isin(current.index), "weight_pct"].sum() / total,
                 "common_coverage": coverage if previous in periods else None,
-                "observed_product_count": int(rows.key.nunique()) if not rows.empty else None,
+                "observed_product_count": observed_count,
                 "comparable_product_count": int(tracked) if previous in periods else None,
                 "comparable_item_count": len(used) if previous in periods else None,
                 "excluded_item_count": len(subset) - len(used) if previous in periods else None,
@@ -147,13 +159,13 @@ def results_from_engine(products, context, settings, leaves, names=None):
             }
 
 
-def attach_indices(history):
+def attach_indices(history, base=BASE):
     levels = {}
     for row in history:
         period = as_month(row["current_period"])
         previous = levels.get(period - 1)
         monthly = row["monthly_inflation"]
-        if str(period) == BASE and row["base_eligible"]:
+        if str(period) == base and row["base_eligible"]:
             levels[period] = 100.0
         elif previous is not None and monthly is not None and row["window_complete"]:
             levels[period] = previous * (1 + monthly / 100)
@@ -191,20 +203,23 @@ def main():
     if args.coverage:
         days = pd.read_csv(args.coverage / "sources.csv", usecols=["last_day"]).last_day.dropna()
         audit_month = days.max()[:7] if not days.empty else None
+    from .publication_stats import ProductStore
+
+    references = set()
     for engine in args.engine:
-        metadata = json.loads((engine / "groups.json").read_text(encoding="utf-8"))
+        metadata, info = engine_metadata(engine)
         audit = args.coverage if audit_month and metadata.get("until", "")[:7] == audit_month else None
         context, settings = read_engine(engine, audit)
-        context["calculated"] = calculated
+        references.add(settings.reference)
+        context["calculated"] = info.get("run_at") or calculated
         paths = sorted((engine / "product_prices_month").glob("division=*.parquet"))
         if not paths:
             raise ValueError(f"No monthly product results in {engine}")
-        columns = ["period", "key", "sub_category_number", "valid", "relative", "is_outlier"]
-        for path in paths:
-            group = path.stem.split("=", 1)[1]
-            products = pd.read_parquet(path, columns=columns)
-            for division, row in results_from_engine(products, context, settings, leaves.loc[leaves.index.str.startswith(group)], names):
-                base = as_month(BASE)
+        with TemporaryDirectory() as temporary, closing(sqlite3.connect(Path(temporary) / "products.sqlite")) as db:
+            store = ProductStore(db, 384 * 2**20)
+            store.load(paths, first=context["first"][:7], last=context["last"][:7], batch_rows=8192, disk_check=lambda: None)
+            for division, row in store.categories(store.statistics(), context, settings, leaves, names):
+                base = as_month(settings.reference)
                 row["base_eligible"] = bool(context["window_known"] and not context["failures"]
                                             and pd.Timestamp(context["first"]) <= base.start_time
                                             and pd.Timestamp(context["last"]) >= base.end_time.normalize() + pd.Timedelta(days=context["wait"])
@@ -225,13 +240,16 @@ def main():
                         and contributions.at[division, "common_weight_pct"] > 0):
                     row["contribution_pp"] = float(contributions.at[division, "contribution_pp"])
                     row["contribution_method"] = summary.get("method")
+    # Standalone legacy materialization can merge monthly rates across several
+    # input runs. Rebuild levels from a verified anchor, never from their levels.
+    reference = BASE if BASE in references else min(references)
     payload = {}
     for category in weights.loc[weights.parent_code.eq("")].itertuples():
         rows = summaries.get(category.code, {})
         history = [rows[p] for p in sorted(rows)]
-        attach_indices(history)
+        attach_indices(history, reference)
         payload[category.code] = {"category_code": category.code, "category_name": category.name_tr,
-                                  "category_weight": category.weight_pct, "historical_series": history}
+                                  "category_weight": category.weight_pct, "base_period": reference, "historical_series": history}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.out.parent, delete=False) as handle:
         temporary = Path(handle.name)

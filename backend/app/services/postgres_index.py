@@ -125,7 +125,7 @@ def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, 
             start = chunk_end
 
 
-def stage_batch(frame, source_dir, batch_number, item_codes):
+def stage_batch(frame, source_dir, batch_number, item_codes, *, compression="snappy"):
     raw_codes = frame["sub_category_number"].astype(str)
     canonical = raw_codes.map({value: normalise_item_code(value) for value in raw_codes.unique()})
     grouped = frame.loc[canonical.isin(item_codes)].groupby([canonical.str[:2], frame["date"]])
@@ -134,7 +134,7 @@ def stage_batch(frame, source_dir, batch_number, item_codes):
         directory = source_dir / item_group / day.isoformat()
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{batch_number:012d}.parquet"
-        rows.to_parquet(path, index=False)
+        rows.to_parquet(path, index=False, compression=compression)
         rows_written += len(rows)
         bytes_written += path.stat().st_size
     return rows_written, bytes_written

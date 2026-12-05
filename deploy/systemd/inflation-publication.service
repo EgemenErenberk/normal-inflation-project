@@ -1,0 +1,18 @@
+[Unit]
+Description=Reconcile and publish validated inflation artifacts
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Istanbul
+EnvironmentFile=-%h/inflation-runtime/pipeline.env
+ExecStart=/bin/bash %h/normal-inflation-project/deploy/run-inflation-publication.sh
+MemoryAccounting=yes
+CPUAccounting=yes
+MemoryMax=300M
+MemorySwapMax=0
+CPUQuota=50%
+Nice=10
+TimeoutStartSec=3h
+UMask=0077

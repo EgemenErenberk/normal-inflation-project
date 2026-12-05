@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     DATABASE_PASSWORD: str = ""
     DATABASE_SSLMODE: str = "disable"
     CORS_ORIGINS: str = "http://localhost:3000"
+    PUBLICATION_ROOT: str = ""
     BASKET_INDEX_PATH: str = ""
     PRELIMINARY_BASKET_PATH: str = ""
     CATEGORY_INDEX_PATH: str = ""

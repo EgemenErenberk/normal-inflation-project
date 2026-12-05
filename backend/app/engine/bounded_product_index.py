@@ -57,8 +57,9 @@ def memory():
 
 
 class Monitor:
-    def __init__(self, path, division):
+    def __init__(self, path, division, check_disk=None):
         self.path = path
+        self.check_disk = check_disk
         self.division = division
         self.wall = time.perf_counter()
         self.cpu = time.process_time()
@@ -66,6 +67,8 @@ class Monitor:
         self.peak_rss_mib = None
 
     def __call__(self, stage, **counts):
+        if self.check_disk is not None:
+            self.check_disk(stage == "calculation_done")
         rss, peak = memory()
         self.peak_rss_mib = peak
         scratch = self.path.stat().st_size if self.path.exists() else 0
@@ -110,6 +113,8 @@ def stage_observations(db, files, division, unit_mod, batch_rows, monitor):
             batches = parquet.iter_batches(batch_size=batch_rows, columns=pi.READ_COLUMNS, use_threads=False)
             for batch in batches:
                 rows += stage_batch(db, batch, division, day, month, unit_mod, descriptions)
+                if monitor.check_disk is not None:
+                    monitor.check_disk()
         if (number + 1) % 100 == 0:
             monitor("read_days_progress", files=number + 1, observations=rows)
     db.commit()
@@ -330,7 +335,7 @@ def item_stage(db, out, division, settings, last_day, monitor):
 
 
 def build(prices_root, unit_script=None, *, settings=None, out_dir, divisions, input_files,
-          batch_rows=8192, partition_rows=16000, scratch_mib=1024):
+          batch_rows=8192, partition_rows=16000, scratch_mib=1024, check_disk=None):
     """Calculate a complete canonical division without holding its product dataset in RAM."""
     if len(divisions) != 1 or min(batch_rows, partition_rows, scratch_mib) < 1:
         raise ValueError("Select one canonical division and positive batch, partition and scratch limits")
@@ -344,7 +349,7 @@ def build(prices_root, unit_script=None, *, settings=None, out_dir, divisions, i
     out = Path(out_dir)
     with TemporaryDirectory(dir=prices_root) as directory:
         path = Path(directory) / "calculation.sqlite"
-        monitor = Monitor(path, division)
+        monitor = Monitor(path, division, check_disk)
         with closing(scratch_database(path, scratch_mib)) as db:
             unit_mod = pi.load_unit_module(unit_script)
             monitor("read_days_begin", files=len(files))

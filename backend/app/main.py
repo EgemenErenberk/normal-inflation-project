@@ -1,4 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from pathlib import Path
+
+from .services.publication_paths import generation, pinned
 
 from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, settings
@@ -21,7 +25,31 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Inflation-Generation"],
 )
+
+@app.middleware("http")
+async def select_inflation_generation(request: Request, call_next):
+    if not settings.PUBLICATION_ROOT or not request.url.path.startswith("/api/v1/inflation"):
+        return await call_next(request)
+    requested = request.headers.get("X-Inflation-Generation")
+    try:
+        with pinned(Path(settings.PUBLICATION_ROOT), requested) as selected:
+            token = generation.set(selected)
+            try:
+                response = await call_next(request)
+                if selected is not None:
+                    response.headers["X-Inflation-Generation"] = selected.name
+                return response
+            finally:
+                generation.reset(token)
+    except FileNotFoundError:
+        if requested:
+            return JSONResponse(status_code=409, content={"detail": "İstenen enflasyon yayını artık saklanmıyor."})
+        return JSONResponse(status_code=503, content={"detail": "Enflasyon yayını okunamadı."})
+    except (OSError, ValueError, KeyError):
+        return JSONResponse(status_code=503, content={"detail": "Enflasyon yayını okunamadı."})
+
 
 # Include versioned API router
 app.include_router(api_router, prefix="/api/v1")
@@ -43,7 +71,6 @@ def health_check():
 
 
 # Serve production React frontend
-from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi import HTTPException

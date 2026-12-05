@@ -106,6 +106,7 @@ def category_rows(path, references, start, end, month, detail=False):
         model = CategoryDetail if detail else CategorySummary
         yield model.model_validate({
             "category_code": ref["code"], "category_name": ref["name"], "category_weight": ref["weight"],
+            "base_period": artifact.get("base_period", "2026-02"),
             "current": current, "historical_series": history,
         })
 

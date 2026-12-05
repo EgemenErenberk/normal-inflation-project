@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..database import get_db, settings
+from ..services.publication_paths import artifact as publication_artifact
 from ..schemas import (
     DataSourceOut,
     PlatformMetaOut,
@@ -51,7 +52,7 @@ def read_preliminary_inflation(start: str, end: str):
     if start_month > end_month:
         raise HTTPException(422, "Başlangıç dönemi bitiş döneminden sonra olamaz")
     try:
-        return preliminary_inflation.read_comparisons(settings.PRELIMINARY_BASKET_PATH, start_month, end_month)
+        return preliminary_inflation.read_comparisons(publication_artifact(settings, "PRELIMINARY_BASKET_PATH"), start_month, end_month)
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Öncü hesaplama çıktısı okunamadı.") from error
 
@@ -71,7 +72,7 @@ def category_time_window(start: str, end: str, month: str | None):
 def read_category_inflation(start: str, end: str, month: str | None = None):
     window = category_time_window(start, end, month)
     try:
-        return list(category_inflation.category_rows(settings.CATEGORY_INDEX_PATH, read_category_reference(), *window))
+        return list(category_inflation.category_rows(publication_artifact(settings, "CATEGORY_INDEX_PATH"), read_category_reference(), *window))
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Kategori hesaplama çıktısı okunamadı.") from error
 
@@ -83,7 +84,7 @@ def read_category_inflation_detail(code: str, start: str, end: str, month: str |
         raise HTTPException(404, "Kategori bulunamadı.")
     window = category_time_window(start, end, month)
     try:
-        return next(category_inflation.category_rows(settings.CATEGORY_INDEX_PATH, refs, *window, detail=True))
+        return next(category_inflation.category_rows(publication_artifact(settings, "CATEGORY_INDEX_PATH"), refs, *window, detail=True))
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Kategori hesaplama çıktısı okunamadı.") from error
 
@@ -99,9 +100,10 @@ def read_inflation(
     if start_month > end_month:
         raise HTTPException(422, "Başlangıç dönemi bitiş döneminden sonra olamaz")
     start, end = start_month.strftime("%Y-%m"), end_month.strftime("%Y-%m")
-    if not settings.BASKET_INDEX_PATH or not Path(settings.BASKET_INDEX_PATH).is_file():
+    path = publication_artifact(settings, "BASKET_INDEX_PATH")
+    if not path or not Path(path).is_file():
         return {"basePeriod": None, "status": "unavailable", "series": []}
-    basket = pd.read_parquet(settings.BASKET_INDEX_PATH)
+    basket = pd.read_parquet(path)
     rows = basket.loc[
         basket.code.eq(category) & basket.period.between(start, end)
     ].sort_values("period").copy()

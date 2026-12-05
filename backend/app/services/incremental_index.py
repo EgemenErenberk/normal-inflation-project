@@ -3,21 +3,25 @@ from argparse import ArgumentParser
 from collections import OrderedDict
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import sqlite3
 import sys
 import time
 from uuid import uuid4
 
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..engine import bounded_product_index as bounded, product_index as pi
 from . import offline_index
+from .index_checkpoints import DiskBudget, MIB, inventory, log, read_json, valid_inventory
 
 REPO = Path(__file__).resolve().parents[3]
 UNIT = offline_index.UNIT_SCRIPT
@@ -117,200 +121,442 @@ def copy_files(files, target, stage):
 def configuration(base):
     settings = pi.Settings(reference=base, periods=("month",))
     inputs = (Path(pi.__file__), Path(bounded.__file__), UNIT, Path(__file__),
-              Path(__file__).with_name("postgres_index.py"), REPO / "data/coicop_hierarchy.csv")
+              Path(__file__).with_name("postgres_index.py"), Path(__file__).with_name("index_checkpoints.py"), REPO / "data/coicop_hierarchy.csv")
     return {"settings": json.loads(json.dumps(asdict(settings))), "methodology": pi.__version__,
             "input_contract": {path.name: sha256(path.read_bytes()).hexdigest() for path in inputs}}
 
 
+def durable_tree(root):
+    for directory, _, files in os.walk(root, topdown=False):
+        for name in files:
+            with (Path(directory) / name).open("r+b" if os.name == "nt" else "rb") as stream:
+                os.fsync(stream.fileno())
+        sync_dir(directory)
+
+
+def checkpoint(path, payload):
+    temporary = path.with_suffix(".new")
+    write_json(temporary, payload)
+    os.replace(temporary, path)
+    sync_dir(path.parent)
+
+
+def inode_size(root):
+    from .index_checkpoints import usage
+    return usage((root,))[root.name]
+
+
+def prune_versions(versions, active, keep):
+    if active is None:
+        return
+    complete = sorted((path for path in versions.iterdir() if path.is_dir() and re.fullmatch(r"[a-f0-9]{32}", path.name)
+                       and (path / "state.json").is_file() and path != active
+                       and read_json(path / "state.json").get("status") == "complete"),
+                      key=lambda path: ((path / "state.json").stat().st_mtime_ns, path.name), reverse=True)
+    for path in complete[keep - 1:]:
+        shutil.rmtree(path)
+        log("engine_version_removed", version=path.name)
+
+
+def recover_commit(pending, versions, previous):
+    marker = pending / "candidate-id"
+    if not marker.is_file():
+        return
+    value = marker.read_text(encoding="ascii")
+    if len(value) == 32 and all(character in "0123456789abcdef" for character in value):
+        abandoned = versions / value
+        if abandoned == previous:
+            shutil.rmtree(pending)
+            return
+        if abandoned.is_dir():
+            shutil.rmtree(abandoned)
+    marker.unlink()
+
+
 def reconcile(root, prepare, *, base, until, batch_rows=8192, partition_rows=16000,
-              scratch_mib=768, disk_mib=2048, force=False):
-    if min(batch_rows, partition_rows, scratch_mib, disk_mib) < 1:
-        raise ValueError("Resource limits must be positive")
+              scratch_mib=768, disk_mib=2048, force=False, min_free_mib=256, keep_versions=2, restart=False):
+    if min(batch_rows, partition_rows, scratch_mib, disk_mib, keep_versions) < 1 or min_free_mib < 0:
+        raise ValueError("Invalid resource limits")
     if until < pd.Period(base, freq="M").start_time.date():
         raise ValueError("Cutoff precedes the reference month")
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
-        return _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib, force)
+        return _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib,
+                          force, min_free_mib, keep_versions, restart)
 
 
-def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib, force):
+def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib,
+               force, min_free_mib, keep, restart):
     wall, cpu = time.perf_counter(), time.process_time()
     pending = root / ".pending"
     pointer = root / "current.json"
     versions = root / "versions"
     versions.mkdir(exist_ok=True)
-    previous = versions / json.loads(pointer.read_text(encoding="utf-8"))["version"] if pointer.exists() else None
-    if pending.exists():
-        marker = pending / "candidate-id"
-        if marker.is_file():
-            identifier = marker.read_text(encoding="ascii")
-            if len(identifier) == 32 and all(character in "0123456789abcdef" for character in identifier):
-                abandoned = versions / identifier
-                if abandoned != previous and abandoned.is_dir():
-                    shutil.rmtree(abandoned)
-        shutil.rmtree(pending)
-    old = json.loads((previous / "state.json").read_text(encoding="utf-8")) if previous else {}
+    identifier = read_json(pointer)["version"] if pointer.exists() else None
+    if identifier is not None and not re.fullmatch(r"[a-f0-9]{32}", identifier):
+        raise ValueError("Invalid engine version identifier")
+    previous = versions / identifier if identifier else None
+    recover_commit(pending, versions, previous)
+    old = read_json(previous / "state.json") if previous else {}
     if old and (old.get("format") != FORMAT or old.get("status") != "complete"):
         raise ValueError("Unsupported or incomplete state version")
-    pending.mkdir()
-    retained = size(versions)
-    budget = disk_mib * 2**20
-    reserve = scratch_mib * 2**20
-    peak = 0
-
-    def check_disk(extra=0, *, measured=False):
-        nonlocal peak
-        temporary = size(pending)
-        peak = max(peak, temporary + (extra if measured else 0))
-        if retained + temporary + extra > budget or shutil.disk_usage(root).free < extra:
-            raise OSError("Incremental disk budget exceeded")
-
-    def metrics(version, status, computed, extracted):
-        return {"status": status, "version": version, "calculated": computed, "database_rows_extracted": extracted,
-                "wall_seconds": round(time.perf_counter() - wall, 3), "cpu_seconds": round(time.process_time() - cpu, 3),
-                "peak_rss_mib": bounded.memory()[1], "temporary_bytes_sampled_peak": peak,
-                "persistent_bytes": size(versions)}
-
-    try:
-        check_disk()
-        stage = pending / "extract"
-        stage.mkdir()
-        sources, extracted = prepare(stage, check_disk)
-        if not sources or any(source["status"] not in {"ok", "no_classified_prices"} for source in sources.values()):
-            raise ValueError("Incomplete source reconciliation")
-        config = configuration(base)
-        window = {"base": base, "from": str((pd.Period(base, freq="M") - 1).start_time.date()), "until": str(until)}
-        coverage = {"scope": "all_source_groups" if set(sources) == offline_index.ALL_CODES else "source_subset",
-                    "sources": sources, "watermarks": None, "strategy": "full_window_reconciliation"}
-        if old and (set(old["coverage"]["sources"]) != set(sources) or old["window"]["base"] != base
-                    or old["window"]["until"] > window["until"]):
-            raise ValueError("Use a separate state directory for a different source scope, base or earlier cutoff")
-        blocks = files_for(stage)
-        hashes = fingerprints(blocks, batch_rows)
-        previous_hashes = old.get("fingerprints", {})
-        compatible = old.get("configuration") == config and set(old.get("coverage", {}).get("sources", {})) == set(sources)
-        changed = {key for key in hashes.keys() | previous_hashes.keys() if hashes.get(key) != previous_hashes.get(key)}
-        affected = {key.rsplit("/", 1)[-1] for key in changed}
-        if force or not compatible:
-            affected.update(key[2] for key in blocks)
-        if not force and compatible and not changed and window == old.get("window") and coverage == old.get("coverage"):
-            return metrics(previous.name, "unchanged", {}, extracted)
-
-        candidate = pending / "version"
-        candidate.mkdir()
-        cache = candidate / "inputs"
-        computed = {}
-        divisions = {}
-        for division in sorted({key[2] for key in blocks}):
-            keys = [key for key in blocks if key[2] == division]
-            inputs = []
-            for key in keys:
-                if compatible and "/".join(key) not in changed:
-                    cached = sorted((previous / "inputs" / f"source-{key[0]}" / division).glob(f"{key[1]}-*/*.parquet"))
-                    if not cached:
-                        raise ValueError(f"Missing cached input for {'/'.join(key)}")
-                    inputs.extend(copy_files([(date.fromisoformat(path.parent.name), path) for path in cached],
-                                             cache, previous / "inputs"))
-                else:
-                    inputs.extend(copy_files(blocks[key], cache, stage))
-            if division not in affected:
-                divisions[division] = old["divisions"][division]
-                for kind in ARTIFACTS:
-                    path = previous / kind / f"division={division}.parquet"
-                    if path.exists():
-                        copy_files([(None, path)], candidate, previous)
-                continue
-            check_disk(reserve)
-            ordered = sorted(inputs, key=lambda part: part[0])
-            info = bounded.build(pending, UNIT, out_dir=candidate, settings=pi.Settings(reference=base, periods=("month",)),
-                                 divisions=[division], input_files=ordered, batch_rows=batch_rows,
-                                 partition_rows=partition_rows, scratch_mib=scratch_mib)["info"]
-            divisions[division] = {field: info[field] for field in ("monthly_sources", "periods", "first_day", "last_day")}
-            product_path = candidate / ARTIFACTS[0] / f"division={division}.parquet"
-            periods = set()
-            with closing(pq.ParquetFile(product_path)) if product_path.exists() else nullcontext() as product:
-                if product is not None:
-                    for batch in product.iter_batches(batch_size=batch_rows, columns=["period"], use_threads=False):
-                        periods.update(batch.column(0).to_pylist())
-            computed[division] = {"observations": info["observations"], "products": info["products"],
-                                  "periods": sorted(periods), "scratch_bytes": info["scratch_peak_bytes"]}
-            check_disk(info["scratch_peak_bytes"], measured=True)
-
-        (candidate / "index_run_info.json").unlink(missing_ok=True)
-        manifest = {"format": FORMAT, "status": "complete", "configuration": config, "window": window,
-                    "coverage": coverage, "fingerprints": hashes, "divisions": divisions}
-        write_json(candidate / "state.json", manifest)
-        check_disk()
-        # Persist the immutable generation before making it visible to readers.
-        for directory, _, files in os.walk(candidate, topdown=False):
-            for name in files:
-                with (Path(directory) / name).open("r+b" if os.name == "nt" else "rb") as stream:
-                    os.fsync(stream.fileno())
-            sync_dir(directory)
-        version = uuid4().hex
-        write_json(pending / "current.json", {"version": version})
-        with (pending / "candidate-id").open("w", encoding="ascii") as stream:
-            stream.write(version)
-            stream.flush()
-            os.fsync(stream.fileno())
-        sync_dir(pending)
-        candidate.rename(versions / version)
-        sync_dir(versions)
-        os.replace(pending / "current.json", pointer)
-        sync_dir(root)
-        return metrics(version, "complete", computed, extracted)
-    finally:
-        # Keep the recovery marker if an exception happened between rename and commit.
-        marker = pending / "candidate-id"
-        if not marker.exists() or (pointer.exists() and
-                                  json.loads(pointer.read_text(encoding="utf-8"))["version"] ==
-                                  marker.read_text(encoding="ascii")):
+    config = configuration(base)
+    window = {"base": base, "from": str((pd.Period(base, freq="M") - 1).start_time.date()), "until": str(until)}
+    provider = getattr(prepare, "checkpoint_identity", None)
+    identity = {"format": 1, "window": window, "configuration": config, "provider": provider}
+    if old and (old["window"]["base"] != base or old["window"]["until"] > window["until"]
+                or (isinstance(provider, dict) and "sources" in provider
+                    and set(old["coverage"]["sources"]) != set(provider["sources"]))):
+        raise ValueError("Use a separate state directory for a different source scope, base or earlier cutoff")
+    plan = pending / "plan.json"
+    if pending.exists():
+        if restart:
             shutil.rmtree(pending)
+        elif not plan.exists():
+            if any(pending.iterdir()):
+                raise ValueError("Unrecognized pending files preserved; move them aside or explicitly use --restart")
+        elif read_json(plan) != identity:
+            raise ValueError("Pending checkpoint has a different window, provider or methodology; resume it or explicitly use --restart")
+    pending.mkdir(exist_ok=True)
+    if not plan.exists():
+        checkpoint(plan, identity)
+    prune_versions(versions, previous, keep)
+    disk = DiskBudget(root, disk_mib * MIB, min_free_mib * MIB)
+    disk.context = {"phase": "extraction"}
+    # No unfinished calculation output is eligible for reuse.
+    for work in (pending / "work", pending / "version", pending / "partition-work", pending / "metadata.sqlite"):
+        if work.is_dir():
+            shutil.rmtree(work)
+        elif work.exists():
+            work.unlink()
+    disk()
+    stage = pending / "extract"
+    seal = pending / "extraction.json"
+    if seal.exists() and provider is not None:
+        saved = read_json(seal)
+        if not stage.exists() or not valid_inventory(stage, saved["files"]):
+            raise ValueError("Sealed extraction checkpoint failed validation; use --restart to reconcile again")
+        sources, hashes = saved["sources"], saved["fingerprints"]
+        extracted = 0
+        captured_at = saved["captured_at"]
+        log("extraction_resumed", sources=sorted(sources), blocks=len(hashes), **disk())
+    else:
+        if stage.exists():
+            shutil.rmtree(stage)
+        stage.mkdir()
+        try:
+            if getattr(prepare, "partitioned", False):
+                sources, extracted, hashes = prepare(stage, disk, pending, previous, old.get("fingerprints", {}))
+            else:
+                sources, extracted = prepare(stage, disk)
+                hashes = fingerprints(files_for(stage), batch_rows)
+        except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                disk.fail("SQLite extraction quota or underlying filesystem exhausted", disk.measure())
+            raise
+        if not sources or any(value["status"] not in {"ok", "no_classified_prices"} for value in sources.values()):
+            raise ValueError("Incomplete source reconciliation")
+        if provider and "sources" in provider and set(provider["sources"]) != sources.keys():
+            raise ValueError("Snapshot did not return the complete requested source scope")
+        for source, info in sources.items():
+            observed = sum(value["rows"] for key, value in hashes.items() if key.startswith(source + "/"))
+            if info.get("classified_observations", observed) != observed:
+                raise ValueError(f"Extracted row count differs from partition fingerprints for source {source}")
+        durable_tree(stage)
+        captured_at = datetime.now(timezone.utc).isoformat()
+        checkpoint(seal, {"sources": sources, "fingerprints": hashes, "files": inventory(stage),
+                          "captured_at": captured_at})
+        log("extraction_sealed", sources=sorted(sources), blocks=len(hashes), observations=extracted,
+            allocated_by_location=disk.breakdown(), **disk())
+        captures = pending / "captures"
+        if captures.exists():
+            shutil.rmtree(captures)
+
+    coverage = {"scope": "all_source_groups" if set(sources) == offline_index.ALL_CODES else "source_subset",
+                "sources": sources, "watermarks": None, "strategy": "full_window_reconciliation"}
+    if old and set(old["coverage"]["sources"]) != set(sources):
+        raise ValueError("Use a separate state directory for a different source scope")
+    previous_hashes = old.get("fingerprints", {})
+    compatible = old.get("configuration") == config
+    changed = {key for key in hashes.keys() | previous_hashes.keys() if hashes.get(key) != previous_hashes.get(key)}
+    blocks = files_for(stage)
+    codes = sorted({key[2] for key in blocks})
+    affected = {key.rsplit("/", 1)[-1] for key in changed}
+    if force or not compatible:
+        affected.update(codes)
+    computed, resumed, divisions = {}, [], {}
+
+    def finish(version, status):
+        measured = disk.measure()
+        shutil.rmtree(pending)
+        return {"status": status, "version": version, "calculated": computed, "reused_calculation_checkpoints": resumed,
+                "database_rows_extracted": extracted, "wall_seconds": round(time.perf_counter() - wall, 3),
+                "cpu_seconds": round(time.process_time() - cpu, 3), "peak_rss_mib": bounded.memory()[1],
+                "temporary_bytes_sampled_peak": disk.temporary_peak, "allocated_bytes_sampled_peak": disk.peak,
+                "persistent_bytes": inode_size(versions), "disk": measured}
+
+    if not force and compatible and not changed and window == old.get("window") and coverage == old.get("coverage"):
+        return finish(previous.name, "unchanged")
+    candidate = pending / "version"
+    candidate.mkdir()
+    results = pending / "divisions"
+    results.mkdir(exist_ok=True)
+    work = pending / "work"
+    work.mkdir()
+
+    for division in codes:
+        keys = [key for key in blocks if key[2] == division]
+        inputs = [part for key in keys for part in blocks[key]]
+        copy_files(inputs, candidate / "inputs", stage)
+        if division not in affected:
+            divisions[division] = old["divisions"][division]
+            link_artifacts(previous, candidate, division)
+            continue
+        disk.context = {"phase": "calculation", "division": division, "completed_divisions": sorted(divisions),
+                        "remaining_divisions": len(codes) - len(divisions)}
+        log("division_start", **disk.context, **disk())
+        path = results / division
+        signature = {"/".join(key): hashes["/".join(key)] for key in keys}
+        try:
+            record = read_json(path / "result.json") if (path / "result.json").is_file() else None
+        except json.JSONDecodeError:
+            record = None
+        if isinstance(record, dict) and record.get("inputs") == signature and valid_inventory(path, record.get("files")):
+            resumed.append(division)
+            log("division_resumed", **(disk.context | {"completed_divisions": [*divisions, division],
+                                                      "remaining_divisions": len(codes) - len(divisions) - 1}))
+        else:
+            if path.exists():
+                shutil.rmtree(path)
+            part = work / "result"
+            part.mkdir()
+            ordered = sorted(inputs, key=lambda item: item[0])
+            effective = disk.scratch(scratch_mib)
+            try:
+                info = bounded.build(work, UNIT, out_dir=part, settings=pi.Settings(reference=base, periods=("month",)),
+                                     divisions=[division], input_files=ordered, batch_rows=batch_rows,
+                                     partition_rows=partition_rows, scratch_mib=effective,
+                                     check_disk=disk.during_calculation)["info"]
+            except Exception as error:
+                if isinstance(error, sqlite3.OperationalError) and getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                    disk.fail("SQLite scratch quota or underlying filesystem exhausted",
+                              disk.measure() | {"sqlite_quota_bytes": effective * MIB})
+                raise
+            disk.scratch_reserved = 0
+            statistics = calculation_metrics(info, part, division, batch_rows)
+            record = {"inputs": signature, "files": inventory(part), "metrics": statistics,
+                      "division": {field: info[field] for field in ("monthly_sources", "periods", "first_day", "last_day")}}
+            (part / "index_run_info.json").unlink(missing_ok=True)
+            disk()
+            checkpoint(part / "result.json", record)
+            durable_tree(part)
+            part.rename(path)
+            sync_dir(results)
+            computed[division] = statistics
+            log("division_checkpoint", **(disk.context | statistics | disk() |
+                {"completed_divisions": [*divisions, division], "remaining_divisions": len(codes) - len(divisions) - 1}),
+                checkpoint=division, allocated_by_location=disk.breakdown())
+        divisions[division] = record["division"]
+        link_artifacts(path, candidate, division)
+        disk()
+
+    manifest = {"format": FORMAT, "status": "complete", "configuration": config, "window": window,
+                "coverage": coverage, "fingerprints": hashes, "divisions": divisions,
+                "captured_at": captured_at, "calculated_at": datetime.now(timezone.utc).isoformat()}
+    checkpoint(candidate / "state.json", manifest)
+    disk()
+    durable_tree(candidate)
+    version = uuid4().hex
+    write_json(pending / "current.json", {"version": version})
+    with (pending / "candidate-id").open("w", encoding="ascii") as stream:
+        stream.write(version)
+        stream.flush()
+        os.fsync(stream.fileno())
+    sync_dir(pending)
+    candidate.rename(versions / version)
+    sync_dir(versions)
+    os.replace(pending / "current.json", pointer)
+    sync_dir(root)
+    published = finish(version, "complete")
+    prune_versions(versions, versions / version, keep)
+    published["persistent_bytes"] = inode_size(versions)
+    return published
+
+
+def link_artifacts(source, target, division):
+    for kind in ARTIFACTS:
+        path = source / kind / f"division={division}.parquet"
+        if path.is_file():
+            copy_files([(None, path)], target, source)
+
+
+def calculation_metrics(info, directory, division, batch_rows):
+    path = directory / ARTIFACTS[0] / f"division={division}.parquet"
+    periods = set()
+    if path.is_file():
+        with closing(pq.ParquetFile(path)) as product:
+            for batch in product.iter_batches(batch_size=batch_rows, columns=["period"], use_threads=False):
+                periods.update(batch.column(0).to_pylist())
+    return {"observations": info["observations"], "products": info["products"],
+            "periods": sorted(periods), "scratch_bytes": info["scratch_peak_bytes"]}
+
+
+def compact_days(stage, batch_rows, disk, unchanged_days):
+    """Replace one day's fragments at a time, keeping the engine's row order."""
+    for day in sorted(stage.glob("source-*/*/*")):
+        files = sorted(day.glob("*.parquet"))
+        if day in unchanged_days or len(files) < 2:
+            continue
+        disk.during_calculation()
+        details = disk.last_details
+        estimate = sum(file.stat().st_size for file in files)
+        if (details["allocated_bytes"] + estimate > details["budget_bytes"]
+                or details["filesystem_free_bytes"] - estimate < details["minimum_free_bytes"]):
+            continue
+        schema = pq.read_schema(files[0])
+        if any(not schema.equals(pq.read_schema(file)) for file in files[1:]):
+            continue
+        output = day / "compact.tmp"
+        with pq.ParquetWriter(output, schema, compression="zstd") as writer:
+            combined = []
+            count = 0
+            for file in files:
+                with closing(pq.ParquetFile(file)) as parquet:
+                    for batch in parquet.iter_batches(batch_size=batch_rows, use_threads=False):
+                        if count + batch.num_rows > batch_rows:
+                            writer.write_table(pa.Table.from_batches(combined, schema=schema))
+                            combined.clear()
+                            count = 0
+                        combined.append(batch)
+                        count += batch.num_rows
+                disk.during_calculation()
+            if combined:
+                writer.write_table(pa.Table.from_batches(combined, schema=schema))
+        for file in files:
+            file.unlink()
+        output.rename(day / "000000000000.parquet")
+        disk.during_calculation()
+
+
+def reuse_published_blocks(part, hashes, previous, previous_hashes, batch_rows):
+    reused_days = set()
+    if previous is None:
+        return reused_days
+    cache = previous / "inputs"
+    for key, files in files_for(part).items():
+        name = "/".join(key)
+        if hashes[name] != previous_hashes.get(name):
+            continue
+        source, month, division = key
+        old_parts = sorted((cache / f"source-{source}" / division).glob(f"{month}-*/*.parquet"))
+        if not old_parts:
+            continue
+        cached = [(date.fromisoformat(path.parent.name), path) for path in old_parts]
+        try:
+            cached_hash = fingerprints({key: cached}, batch_rows).get(name)
+        except (OSError, pa.ArrowInvalid):
+            cached_hash = None
+        if cached_hash != hashes[name]:
+            log("cached_input_replaced", source=source, month=month, division=division)
+            continue
+        for _, path in files:
+            path.unlink()
+        reused_days.update(path.parent for _, path in copy_files([(None, path) for path in old_parts], part, cache))
+    return reused_days
 
 
 def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib):
-    def prepare(stage, check_disk):
+    from ..database import settings as database
+
+    endpoint = (database.DATABASE_HOST, database.DATABASE_PORT, database.DATABASE_NAME, database.DATABASE_USER)
+    endpoint_hash = sha256(json.dumps(endpoint).encode()).hexdigest()
+
+    def prepare(stage, disk, pending, previous, previous_hashes):
         from sqlalchemy import text
         from . import postgres_index as pg
 
         hierarchy = pd.read_csv(REPO / "data/coicop_hierarchy.csv", dtype=str, keep_default_na=False)
         codes = set(hierarchy.loc[hierarchy.level.eq("7"), "code"])
-        report = {}
+        report, hashes = {}, {}
         total = 0
+        captures = pending / "captures"
+        captures.mkdir(exist_ok=True)
+        outstanding = []
+        periods = pd.period_range(pd.Period(base, freq="M") - 1, until, freq="M")
+        planned = len(sources) * len(periods)
         with pg.SessionLocal() as db:
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
             db.execute(text("SELECT set_config('statement_timeout', :timeout, true)"), {"timeout": f"{timeout}s"})
             for source in sorted(sources):
-                directory = stage / f"source-{source}"
-                metadata = stage / "metadata.sqlite"
-                check_disk(scratch_mib * 2**20)
-                store = (nullcontext() if pg.CATEGORY_SCHEMA_MAP[source] == "public"
-                         else closing(pg.metadata_store(metadata)))
-                rows = classified = index = 0
-                months = {}
+                metadata = pending / "metadata.sqlite"
+                cache_needed = pg.CATEGORY_SCHEMA_MAP[source] != "public"
                 lru = OrderedDict()
-                with store as cache:
-                    if cache is not None:
-                        page = cache.execute("PRAGMA page_size").fetchone()[0]
-                        cache.execute(f"PRAGMA max_page_count = {scratch_mib * 2**20 // page}")
-                    for period in pd.period_range(pd.Period(base, freq="M") - 1, until, freq="M"):
-                        before_rows, before_classified = rows, classified
+                totals = {}
+                for period in periods:
+                    month = str(period)
+                    disk.context = {"phase": "extraction", "source": source, "month": month,
+                                    "completed_partitions": len(outstanding), "remaining_partitions": planned - len(outstanding)}
+                    log("extraction_month_start", **disk.context, **disk())
+                    part = pending / "partition-work"
+                    part.mkdir()
+                    store = closing(pg.metadata_store(metadata)) if cache_needed else nullcontext()
+                    rows = classified = batches_written = 0
+                    with store as cache:
+                        if cache is not None:
+                            cap = disk.scratch(scratch_mib)
+                            page = cache.execute("PRAGMA page_size").fetchone()[0]
+                            cache.execute(f"PRAGMA max_page_count = {cap * MIB // page}")
                         with closing(pg.extract_month(db, period, [source], until, lru,
                                                       batch_rows, 16384, cache)) as batches:
                             for frame in batches:
-                                if not frame.empty:
-                                    rows += len(frame)
-                                    count, _ = pg.stage_batch(frame, directory, index, codes)
-                                    classified += count
-                                    index += 1
-                                    check_disk()
-                        months[str(period)] = {"observations": rows - before_rows,
-                                               "classified_observations": classified - before_classified}
-                metadata.unlink(missing_ok=True)
-                total += rows
+                                if frame.empty:
+                                    continue
+                                rows += len(frame)
+                                count, _ = pg.stage_batch(frame, part / f"source-{source}", batches_written, codes,
+                                                          compression="zstd")
+                                classified += count
+                                batches_written += 1
+                                disk.context.update(observations=rows, classified_observations=classified)
+                                disk.during_calculation()
+                    metadata.unlink(missing_ok=True)
+                    disk.scratch_reserved = 0
+                    details = {"observations": rows, "classified_observations": classified}
+                    block_hashes = fingerprints(files_for(part), batch_rows)
+                    saved = captures / f"{source}-{month}"
+                    manifest = saved / "partition.json"
+                    prior = read_json(manifest) if manifest.is_file() else None
+                    if (prior and prior["counts"] == details and prior["fingerprints"] == block_hashes
+                            and valid_inventory(saved, prior["files"])):
+                        shutil.rmtree(part)
+                        log("extraction_month_revalidated", **disk.context)
+                    else:
+                        reused_days = reuse_published_blocks(part, block_hashes, previous, previous_hashes, batch_rows)
+                        compact_days(part, batch_rows, disk, reused_days)
+                        checkpoint(part / "partition.json", {"counts": details, "fingerprints": block_hashes,
+                                                              "files": inventory(part)})
+                        durable_tree(part)
+                        if saved.exists():
+                            shutil.rmtree(saved)
+                        part.rename(saved)
+                        sync_dir(captures)
+                    outstanding.append(saved)
+                    totals[month] = details
+                    hashes.update(block_hashes)
+                    total += rows
+                    log("extraction_month_checkpoint", **(disk.context | details | disk()))
+                classified = sum(row["classified_observations"] for row in totals.values())
                 report[source] = {"status": "ok" if classified else "no_classified_prices",
-                                  "observations": rows, "classified_observations": classified, "periods": months}
-        return report, total
+                                  "observations": sum(row["observations"] for row in totals.values()),
+                                  "classified_observations": classified, "periods": totals}
+        # A sealed extraction must come from one successfully completed read-only
+        # transaction. Old partial partitions are reused only after re-reading them.
+        for partition in outstanding:
+            for files in files_for(partition).values():
+                copy_files(files, stage, partition)
+        return report, total, hashes
+
+    prepare.partitioned = True
+    prepare.checkpoint_identity = {"kind": "postgres", "endpoint": endpoint_hash, "sources": sorted(sources)}
     return prepare
 
 
@@ -337,6 +583,7 @@ def staged_snapshot(source, base, until, batch_rows, expected, confirmed):
         return {code: {"status": "ok" if count else "no_classified_prices", "classified_observations": count,
                        "periods": {month: {"classified_observations": rows} for month, rows in periods[code].items()}}
                 for code, count in counts.items()}, 0
+    prepare.checkpoint_identity = {"kind": "stage", "path": str(source.resolve()), "expected": expected}
     return prepare
 
 
@@ -355,6 +602,9 @@ def main(argv=None):
     parser.add_argument("--partition-rows", type=int, default=16000)
     parser.add_argument("--scratch-mib", type=int, default=768)
     parser.add_argument("--disk-mib", type=int, default=2048)
+    parser.add_argument("--min-free-mib", type=int, default=256)
+    parser.add_argument("--keep-versions", type=int, default=2)
+    parser.add_argument("--restart", action="store_true", help="Replace pending checkpoints with a fresh snapshot")
     parser.add_argument("--full", action="store_true", help="Recalculate all canonical divisions for comparison")
     args = parser.parse_args(argv)
     if args.timeout < 1:
@@ -371,7 +621,7 @@ def main(argv=None):
                                     args.timeout, args.batch_rows, args.scratch_mib)
     result = reconcile(args.state, prepare, base=args.base, until=args.until, batch_rows=args.batch_rows,
                        partition_rows=args.partition_rows, scratch_mib=args.scratch_mib, disk_mib=args.disk_mib,
-                       force=args.full)
+                       force=args.full, min_free_mib=args.min_free_mib, keep_versions=args.keep_versions, restart=args.restart)
     print(json.dumps(result, indent=2), flush=True)
 
 

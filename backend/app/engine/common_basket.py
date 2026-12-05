@@ -28,10 +28,15 @@ def leaf_weights(hierarchy, weights):
 
 def compare(items, products, leaves, previous, current):
     code = "sub_category_number"
-    fields = ["index", "comparable", "is_complete", "link_ok", "n_matched", "n_outliers", "n_prev", "n_products"]
     counts = products.groupby(["period", code]).agg(
         observed_series=("valid", "size"), valid_series=("valid", "sum"),
     )
+    return compare_from_counts(items, counts, leaves, previous, current)
+
+
+def compare_from_counts(items, counts, leaves, previous, current):
+    code = "sub_category_number"
+    fields = ["index", "comparable", "is_complete", "link_ok", "n_matched", "n_outliers", "n_prev", "n_products"]
     report = leaves.set_index("code").copy()
     for label, month in (("previous", previous), ("current", current)):
         metrics = items.loc[items.period.eq(month)].set_index(code)[fields]
@@ -159,66 +164,34 @@ def main():
     args = parser.parse_args()
     if args.current != args.previous + 1:
         parser.error("Specify two consecutive periods")
-    data = Path(__file__).resolve().parents[3] / "data"
-    hierarchy = pd.read_csv(data / "coicop_hierarchy.csv", dtype=str, keep_default_na=False)
-    weights = pd.read_csv(data / "weights" / "2026_weights.csv", dtype={"code": str, "parent_code": str}, keep_default_na=False)
-    metadata = json.loads((args.engine / "groups.json").read_text(encoding="utf-8"))
-    run_settings = json.loads((args.engine / "index_run_info.json").read_text(encoding="utf-8"))["settings"]
-    previous, current = str(args.previous), str(args.current)
+    from contextlib import closing
+    import sqlite3
+    from tempfile import TemporaryDirectory
+    from .publication_metadata import category_settings, metadata
+    from .publication_stats import ProductStore
+    from ..services.publish_inflation import inputs, read_items, save_comparison
+
+    hierarchy, weights = inputs()
     leaves = leaf_weights(hierarchy, weights)
-    items = pd.read_parquet(args.engine / "item_index_month")
-    if not items.loc[items.comparable, "ref_period"].eq(previous).all():
-        parser.error("The engine run must use the previous month as the reference")
-    products = pd.read_parquet(args.engine / "product_prices_month", filters=[("period", "in", [previous, current])])
-    report = compare(items, products, leaves, previous, current)
-    common = report.loc[report.included]
-    used = products.loc[products.period.eq(current) & products.valid & ~products.is_outlier
-                        & products.relative.notna() & products.sub_category_number.isin(common.index)]
-    if not used.groupby("sub_category_number").size().reindex(common.index, fill_value=0).eq(common.current_n_matched).all():
-        raise ValueError("Retained product series do not match the item link counts")
-    independent_item = check_item(report, products, previous, current, run_settings)
-    report["jevons_relative"] = report["relative"]
-    squared_means = used.relative.pow(2).groupby(used.sub_category_number).mean()
-    report["relative"] = report.index.to_series().map(squared_means.pow(0.5))
-    result = summarize(report)
-    report["contribution_pp"] = (100 * report.weight_pct * (report.relative - 1) / result["common_weight_pct"]
-                                 if result["common_weight_pct"] else float("nan"))
-    source_groups = metadata["source_groups"]
-    expected_groups = set(weights.loc[weights["parent_code"].eq(""), "code"])
-    audit = read_coverage_audit(args.coverage, args.current, expected_groups) if args.coverage else None
-    groups = [dict(group=group, contribution_pp=math.fsum(rows.contribution_pp.dropna()), **summarize(rows))
-              for group, rows in report.groupby("group") if group in expected_groups]
-    if result["monthly_pct"] is not None and not math.isclose(
-        math.fsum(row["contribution_pp"] for row in groups), result["monthly_pct"], abs_tol=1e-10
-    ):
-        raise ValueError("Group contributions do not reproduce the monthly result")
-    missing_groups = [
-        {"code": row["group"], "missing_weight_pct": row["basket_weight_pct"] - row["common_weight_pct"]}
-        for row in groups if not math.isclose(row["basket_weight_pct"], row["common_weight_pct"], abs_tol=1e-10)
-    ]
-    source_failures = {code: "not_requested" for code in expected_groups - source_groups.keys()}
-    source_failures.update({code: state["status"] for code, state in source_groups.items()
-                            if state["status"] not in {"ok", "no_classified_prices"}})
-    month_end = args.current.end_time.date()
-    dates = [state.get("last_observed_by_month", {}).get(current) for state in source_groups.values()]
-    actual = max(filter(None, dates), default=None)
-    if actual is None and args.observed_through is not None:
-        actual = args.observed_through.isoformat()
-    partial = not actual or actual < month_end.isoformat() or source_failures or (audit is not None and not audit["calendar_verified"])
-    result.update(previous=previous, current=current, observed_through=actual, source_failures=source_failures,
-                  status="partial_window" if partial else "provisional",
-                  excluded_items=int((~report.included).sum()), missing_groups=missing_groups, source_audit=audit,
-                  tracked_product_series=int(used.key.nunique()) if not common.empty else None,
-                  engine_month_complete=bool(report.included.any() and report.loc[report.included, "current_is_complete"].eq(True).all()),
-                  method="root_mean_square",
-                  independent_item_check=independent_item,
-                  independent_total_check=check_total(report, result))
-    args.out.mkdir(parents=True, exist_ok=True)
-    report.to_csv(args.out / "items.csv", encoding="utf-8-sig")
-    report.loc[~report.included].to_csv(args.out / "excluded.csv", encoding="utf-8-sig")
-    pd.DataFrame(groups).to_csv(args.out / "groups.csv", index=False, encoding="utf-8-sig")
-    (args.out / "summary.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(json.dumps(result, indent=2))
+    source_meta, info = metadata(args.engine)
+    settings = category_settings(info)
+    previous, current = str(args.previous), str(args.current)
+    audit = read_coverage_audit(args.coverage, args.current, set(leaves.code.str[:2])) if args.coverage else None
+    source_groups = source_meta["source_groups"]
+    if args.observed_through and args.observed_through.strftime("%Y-%m") != current:
+        parser.error("Observed-through evidence must be within the selected month")
+    paths = sorted((args.engine / "product_prices_month").glob("division=*.parquet"))
+    if not paths:
+        parser.error("No monthly product artifacts")
+    with TemporaryDirectory() as scratch, closing(sqlite3.connect(Path(scratch) / "products.sqlite")) as db:
+        store = ProductStore(db, 384 * 2**20)
+        store.load(paths, first=previous, last=current, batch_rows=8192, disk_check=lambda: None)
+        stats = store.statistics()
+        report, groups, result = store.comparison(stats, read_items(args.engine, settings.reference), leaves,
+                                                  previous, current, settings, source_groups, audit=audit,
+                                                  observed_through=args.observed_through.isoformat() if args.observed_through else None)
+    save_comparison(args.out, report, groups, result)
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
