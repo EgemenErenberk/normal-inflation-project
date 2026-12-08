@@ -140,16 +140,19 @@ def profile(rows, product_count, chunks, streamed=False, batch_rows=8192, cache_
     return checkpoints
 
 
-def calculation_profile(product_count, days, optimized, bounded_mode=False, batch_rows=8192, baseline_revision="eae36a2"):
+def calculation_profile(product_count, days, optimized, bounded_mode=False, batch_rows=8192, baseline_revision="eae36a2",
+                        baseline_bounded=False, name_length=0):
     from backend.app.engine import bounded_product_index
     from backend.app.engine import product_index as current
 
     engine = (bounded_product_index if bounded_mode else current if optimized else
               load_baseline("engine", "product_index", baseline_revision))
+    if baseline_bounded:
+        engine = load_baseline("engine", "bounded_product_index", baseline_revision)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         files = []
-        names = [f"Model {i}" for i in range(product_count)]
+        names = [f"{'Synthetic retailer product listing ' * name_length}Model {i}" for i in range(product_count)]
         for offset in range(days):
             day = date(2026, 2, 1) + timedelta(days=offset)
             path = root / "prices" / f"date={day}" / "part-0.parquet"
@@ -176,6 +179,9 @@ def calculation_profile(product_count, days, optimized, bounded_mode=False, batc
             "output_bytes": sum(path.stat().st_size for path in out.rglob("*") if path.is_file()),
             "item_results": result[["period", "index", "n_matched"]].to_dict("records"),
             "scratch_peak_bytes": calculated["info"].get("scratch_peak_bytes", 0),
+            "staging_seconds": calculated["info"].get("staging_seconds"),
+            "staging_sqlite_bytes": calculated["info"].get("staging_sqlite_bytes"),
+            "product_seconds": calculated["info"].get("product_seconds"),
         }
 
 
@@ -188,6 +194,8 @@ def main():
     parser.add_argument("--calculation", action="store_true")
     parser.add_argument("--bounded", action="store_true", help="Use the disk-backed calculation (requires --calculation)")
     parser.add_argument("--baseline-revision", default="eae36a2")
+    parser.add_argument("--baseline-bounded", action="store_true", help="Use the disk-backed engine from --baseline-revision")
+    parser.add_argument("--name-prefix-repeats", type=int, default=0)
     parser.add_argument("--days", type=int, default=65)
     parser.add_argument("--batch-rows", type=int, default=8192)
     parser.add_argument("--cache-entries", type=int, default=16384)
@@ -199,8 +207,11 @@ def main():
     if args.calculation:
         if args.days < 1:
             parser.error("Calculation fixture requires at least one day")
+        if args.baseline_bounded and not args.bounded:
+            parser.error("--baseline-bounded requires --bounded")
         print(json.dumps(calculation_profile(args.products, args.days, args.streamed, args.bounded,
-                                             args.batch_rows, args.baseline_revision), indent=2))
+                                             args.batch_rows, args.baseline_revision, args.baseline_bounded,
+                                             args.name_prefix_repeats), indent=2))
         return
     if args.bounded:
         parser.error("--bounded requires --calculation")

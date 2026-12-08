@@ -1,5 +1,7 @@
 # Faz 4.1 disk bütçesi ve checkpoint
 
+Faz 4.2'nin gözlem depolama ölçümleri ve doğrulama durumunu değiştirmeden devam etme adımları [kompakt motor rehberinde](compact-observation-engine.md) yer alır.
+
 ## Üretim hatasının nedeni
 
 Önceki `check_disk(reserve)` üç değeri topluyordu: saklanan sürümlerin görünen dosya boyutları, `.pending` altındaki görünen boyutlar ve bölüm hesaplaması için 768 MiB'nin tamamı. `copy_files()` fiziksel kopya yerine `os.link()` kullanıyordu. Ancak iki ayrı dizin taraması aynı inode'u iki kez sayabiliyordu. İlk çalıştırmada önceki sürüm yoksa bu sürümler arası çift sayım oluşmaz. Yine de 1.536 MiB bütçe altında çıkarımdan sonra en az 768 MiB boş bütçe bekleniyordu. Hata metni, bütçe sınırının mı yoksa dosya sistemindeki boş alanın mı aşıldığını kaydetmiyordu. Hesaplama başlamadan oluşan hata sonrası `finally` çıkarımı siliyordu.

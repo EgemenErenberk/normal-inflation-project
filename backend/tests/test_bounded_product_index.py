@@ -1,8 +1,11 @@
+from collections import OrderedDict
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from backend.app.engine import bounded_product_index as bounded
@@ -14,6 +17,30 @@ from backend.app.services import offline_index
 from test_product_index import every_day, write_days
 
 UNIT = Path(reference.__file__).with_name("unit_normalization_2026_EN.py")
+
+
+def test_compact_catalog_keeps_exact_identities_and_duplicate_observations(tmp_path):
+    rows = [
+        ("A", "0111393", "Pirinç 500 g", 5.0),
+        ("A", "0111393", "Pirinç 1 kg", 10.0),
+        ("A", "0111393", "Pirinç 500 g", 5.5),
+        ("B", "0111393", "Pirinç 500 g", 5.0),
+        ("A", "0111394", "Pirinç 500 g", 5.0),
+        ("A", "0111393", "Pirinç farklı 500 g", 5.0),
+    ]
+    frame = pd.DataFrame(rows, columns=["source_id", "sub_category_number", "product_name", "price"])
+    frame["store"], frame["category"], frame["in_index"] = "store", "01", True
+    batches = pa.Table.from_pandas(frame).to_batches(max_chunksize=2)
+    with closing(bounded.scratch_database(tmp_path / "compact.sqlite", 8)) as db:
+        lookup = OrderedDict()
+        module = reference.load_unit_module(UNIT)
+        for offset, batch in enumerate(batches):
+            assert bounded.stage_batch(db, batch, "01", 20480, 672, module, lookup, 2 * offset) == 2
+        identities = db.execute("SELECT identity, count(*) FROM raw GROUP BY identity").fetchall()
+        assert sorted(count for _, count in identities) == [1, 1, 1, 3]
+        assert db.execute("SELECT count(*) FROM name").fetchone()[0] == 3
+        assert [r[4] for r in next(bounded.raw_partitions(db, 3))] == [5.0, 10.0, 5.5]
+        assert db.execute("SELECT count(*) FROM pragma_index_list('raw')").fetchone()[0] == 1
 
 
 def assert_rows(left, right, keys):

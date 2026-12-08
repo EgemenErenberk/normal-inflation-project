@@ -70,7 +70,11 @@ def assert_full(root, stage, version, work):
             path = Path(artifact) / f"division={division}.parquet"
             expected = pd.read_parquet(work / path)
             actual = pd.read_parquet(root / "versions" / version / path)
-            pd.testing.assert_frame_equal(expected, actual, rtol=1e-12, atol=1e-12)
+            keys = ["period_type", "period", "sub_category_number"]
+            if artifact == "product_prices_month":
+                keys.append("key")
+            pd.testing.assert_frame_equal(expected.sort_values(keys).reset_index(drop=True),
+                                          actual.sort_values(keys).reset_index(drop=True), rtol=1e-12, atol=1e-12)
 
 
 def test_incremental_lifecycle_matches_full(tmp_path):

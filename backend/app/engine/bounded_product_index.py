@@ -88,12 +88,18 @@ def scratch_database(path, scratch_mib):
     page_size = db.execute("PRAGMA page_size").fetchone()[0]
     db.execute(f"PRAGMA max_page_count = {scratch_mib * 2**20 // page_size}")
     db.executescript("""
-        CREATE TABLE raw (identity TEXT, source TEXT, item TEXT, name TEXT, day INTEGER, price REAL);
-        CREATE INDEX raw_identity ON raw(identity);
-        CREATE TABLE source (id TEXT PRIMARY KEY, store TEXT, category TEXT, in_index INTEGER);
-        CREATE TABLE item (code TEXT PRIMARY KEY, first_source TEXT);
-        CREATE TABLE name (raw TEXT PRIMARY KEY, basis TEXT, unit TEXT, normalized TEXT) WITHOUT ROWID;
-        CREATE TABLE source_days (source TEXT, month INTEGER, day INTEGER, PRIMARY KEY(source, month, day));
+        CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                             store TEXT, category TEXT, in_index INTEGER);
+        CREATE TABLE item (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, first_source INTEGER);
+        CREATE TABLE normalized (id INTEGER PRIMARY KEY, basis TEXT NOT NULL, unit TEXT NOT NULL, key TEXT NOT NULL,
+                                 UNIQUE(basis, unit, key));
+        CREATE TABLE name (id INTEGER PRIMARY KEY, raw TEXT NOT NULL UNIQUE, normalized INTEGER NOT NULL);
+        CREATE TABLE identity (id INTEGER PRIMARY KEY, source INTEGER NOT NULL, item INTEGER NOT NULL,
+                               normalized INTEGER NOT NULL, UNIQUE(source, item, normalized));
+        CREATE TABLE raw (identity INTEGER NOT NULL, seq INTEGER NOT NULL, name INTEGER NOT NULL,
+                          day INTEGER NOT NULL, price REAL NOT NULL, PRIMARY KEY(identity, seq)) WITHOUT ROWID;
+        CREATE TABLE source_days (source INTEGER, month INTEGER, day INTEGER,
+                                  PRIMARY KEY(source, month, day)) WITHOUT ROWID;
         CREATE TABLE products (
             kind TEXT, item TEXT, p INTEGER, kc INTEGER, store TEXT, unit_basis INTEGER,
             logp REAL, matched INTEGER, outlier INTEGER, log_relative REAL,
@@ -112,7 +118,7 @@ def stage_observations(db, files, division, unit_mod, batch_rows, monitor):
         with closing(pq.ParquetFile(path)) as parquet:
             batches = parquet.iter_batches(batch_size=batch_rows, columns=pi.READ_COLUMNS, use_threads=False)
             for batch in batches:
-                rows += stage_batch(db, batch, division, day, month, unit_mod, descriptions)
+                rows += stage_batch(db, batch, division, day, month, unit_mod, descriptions, rows)
                 if monitor.check_disk is not None:
                     monitor.check_disk()
         if (number + 1) % 100 == 0:
@@ -121,7 +127,33 @@ def stage_observations(db, files, division, unit_mod, batch_rows, monitor):
     return rows
 
 
-def stage_batch(db, batch, division, day, month, unit_mod, descriptions):
+def describe_ids(db, names, unit_mod, descriptions):
+    found = {name: descriptions[name] for name in names if name in descriptions}
+    missing = [name for name in names if name not in found]
+    for start in range(0, len(missing), 500):
+        batch_names = missing[start:start + 500]
+        placeholders = ",".join("?" for _ in batch_names)
+        found.update((name, (identifier, normalized)) for name, identifier, normalized in db.execute(
+            f"SELECT raw, id, normalized FROM name WHERE raw IN ({placeholders})", batch_names,
+        ))
+    missing = [name for name in missing if name not in found]
+    if missing:
+        desc = pi.describe_names(pd.Series(missing, dtype=str), unit_mod)
+        for name, basis, unit, key in zip(missing, desc.basis, desc.unit, desc.base_key):
+            values = (basis, unit, key)
+            db.execute("INSERT OR IGNORE INTO normalized(basis,unit,key) VALUES (?,?,?)", values)
+            normalized = db.execute("SELECT id FROM normalized WHERE basis=? AND unit=? AND key=?", values).fetchone()[0]
+            identifier = db.execute("INSERT INTO name(raw,normalized) VALUES (?,?)", (name, normalized)).lastrowid
+            found[name] = (identifier, normalized)
+    for name in names:
+        descriptions[name] = found[name]
+        descriptions.move_to_end(name)
+        if len(descriptions) > 8192:
+            descriptions.popitem(last=False)
+    return found
+
+
+def stage_batch(db, batch, division, day, month, unit_mod, descriptions, offset):
     frame = batch.to_pandas()
     frame = frame.loc[frame.price.gt(0)].copy()
     raw_codes = frame.sub_category_number.astype(str)
@@ -130,42 +162,37 @@ def stage_batch(db, batch, division, day, month, unit_mod, descriptions):
     frame = frame.loc[~wrong & frame.item.str.startswith(division)]
     if frame.empty:
         return 0
-    names = frame.product_name.unique().tolist()
-    found = {name: descriptions[name] for name in names if name in descriptions}
-    missing = [name for name in names if name not in found]
-    for start in range(0, len(missing), 500):
-        batch_names = missing[start:start + 500]
-        placeholders = ",".join("?" for _ in batch_names)
-        found.update((name, (basis, unit, key)) for name, basis, unit, key in db.execute(
-            f"SELECT raw, basis, unit, normalized FROM name WHERE raw IN ({placeholders})", batch_names,
-        ))
-    missing = [name for name in missing if name not in found]
-    if missing:
-        desc = pi.describe_names(pd.Series(missing, dtype=str), unit_mod)
-        # Keep all hotel lead times for a normalized name together. build_keys
-        # applies the booking-date offset and resolves package collisions.
-        found.update(zip(missing, zip(desc.basis, desc.unit, desc.base_key)))
-        db.executemany("INSERT INTO name VALUES (?, ?, ?, ?)", ((name, *found[name]) for name in missing))
-    for name in names:
-        descriptions[name] = found[name]
-        descriptions.move_to_end(name)
-        if len(descriptions) > 8192:
-            descriptions.popitem(last=False)
-    db.executemany("INSERT OR IGNORE INTO source VALUES (?, ?, ?, ?)", (
-        (str(r.source_id), str(r.store), str(r.category), bool(r.in_index))
-        for r in frame.drop_duplicates("source_id").itertuples(index=False)
-    ))
-    db.executemany("INSERT OR IGNORE INTO item VALUES (?, ?)", (
-        (r.item, str(r.source_id)) for r in frame.drop_duplicates("item").itertuples(index=False)
-    ))
-    db.executemany("INSERT OR IGNORE INTO source_days VALUES (?, ?, ?)", (
-        (str(source), month, day) for source in frame.source_id.unique()
-    ))
-    db.executemany("INSERT INTO raw VALUES (?, ?, ?, ?, ?, ?)", (
-        (json.dumps((r.source_id, r.item, *found[r.product_name]), ensure_ascii=False),
-         str(r.source_id), r.item, r.product_name, day, float(r.price))
-        for r in frame.itertuples(index=False)
-    ))
+    names = describe_ids(db, frame.product_name.unique().tolist(), unit_mod, descriptions)
+    sources = {}
+    for row in frame.drop_duplicates("source_id").itertuples(index=False):
+        source = str(row.source_id)
+        db.execute("INSERT OR IGNORE INTO source(name,store,category,in_index) VALUES (?,?,?,?)",
+                   (source, str(row.store), str(row.category), bool(row.in_index)))
+        sources[source] = db.execute("SELECT id FROM source WHERE name=?", (source,)).fetchone()[0]
+    items = {}
+    for row in frame.drop_duplicates("item").itertuples(index=False):
+        db.execute("INSERT OR IGNORE INTO item(code,first_source) VALUES (?,?)", (row.item, sources[str(row.source_id)]))
+        items[row.item] = db.execute("SELECT id FROM item WHERE code=?", (row.item,)).fetchone()[0]
+    db.executemany("INSERT OR IGNORE INTO source_days VALUES (?,?,?)",
+                   ((source, month, day) for source in sources.values()))
+
+    identities = {}
+    def observations():
+        fields = frame[["source_id", "item", "product_name", "price"]]
+        for sequence, (source, item, name, price) in enumerate(fields.itertuples(index=False, name=None), offset):
+            raw_name, normalized = names[name]
+            # Complete equality of the normalized fields is enforced in SQLite.
+            # Hotel lead times and R18 are still resolved on complete histories.
+            key = (sources[str(source)], items[item], normalized)
+            identity = identities.get(key)
+            if identity is None:
+                existing = db.execute("SELECT id FROM identity WHERE source=? AND item=? AND normalized=?", key).fetchone()
+                identity = (existing[0] if existing else
+                            db.execute("INSERT INTO identity(source,item,normalized) VALUES (?,?,?)", key).lastrowid)
+                identities[key] = identity
+            yield identity, sequence, raw_name, day, float(price)
+
+    db.executemany("INSERT INTO raw VALUES (?,?,?,?,?)", observations())
     return len(frame)
 
 
@@ -178,8 +205,9 @@ def classify_monthly(db):
             SELECT source, days, row_number() OVER (PARTITION BY source ORDER BY days) AS rank,
                 count(*) OVER (PARTITION BY source) AS months FROM months
         )
-        SELECT source FROM ranked WHERE months >= 2 AND rank IN ((months + 1)/2, (months + 2)/2)
-        GROUP BY source HAVING avg(days) <= 3
+        SELECT s.name FROM ranked r JOIN source s ON r.source=s.id
+        WHERE months >= 2 AND rank IN ((months + 1)/2, (months + 2)/2)
+        GROUP BY r.source HAVING avg(days) <= 3
     """)}
 
 
@@ -187,9 +215,11 @@ def raw_partitions(db, partition_rows):
     # Two consecutive records with the same logical identity never straddle
     # partitions. A pathological individual series fails explicitly.
     cursor = db.execute("""
-        SELECT r.identity, r.source, r.item, r.name, r.day, r.price, s.store, s.category, s.in_index
-        FROM raw r INDEXED BY raw_identity JOIN source s ON s.id = r.source
-        ORDER BY r.identity, r.rowid
+        SELECT r.identity, s.name, i.code, n.raw, r.day, r.price, s.store, s.category, s.in_index
+        FROM raw r CROSS JOIN identity k ON k.id=r.identity
+        CROSS JOIN source s ON s.id=k.source CROSS JOIN item i ON i.id=k.item
+        CROSS JOIN name n ON n.id=r.name
+        ORDER BY r.identity, r.seq
     """)
     partition = []
     try:
@@ -353,11 +383,16 @@ def build(prices_root, unit_script=None, *, settings=None, out_dir, divisions, i
         with closing(scratch_database(path, scratch_mib)) as db:
             unit_mod = pi.load_unit_module(unit_script)
             monitor("read_days_begin", files=len(files))
+            stage_start = time.perf_counter()
             observations = stage_observations(db, files, division, unit_mod, batch_rows, monitor)
+            staging_seconds = time.perf_counter() - stage_start
+            staging_sqlite_bytes = path.stat().st_size
             monitor("monthly_sources_begin", observations=observations)
             monthly = classify_monthly(db)
             monitor("monthly_sources_done", sources=len(monthly))
+            product_start = time.perf_counter()
             products, product_rows = product_stage(db, out, division, s, last_day, monthly, unit_mod, partition_rows, monitor)
+            product_seconds = time.perf_counter() - product_start
             periods = item_stage(db, out, division, s, last_day, monitor)
             monitor("calculation_done", observations=observations, products=products, product_rows=product_rows)
         info = {"version": pi.__version__, "run_at": datetime.now().isoformat(timespec="seconds"),
@@ -366,7 +401,8 @@ def build(prices_root, unit_script=None, *, settings=None, out_dir, divisions, i
                 "settings": asdict(s), "divisions": divisions, "monthly_sources": sorted(monthly),
                 "unclassified_rows_by_source": {}, "periods": periods, "observations": observations,
                 "scratch_peak_bytes": monitor.scratch_peak, "calculation": "disk_backed",
-                "products": products,
+                "products": products, "staging_seconds": round(staging_seconds, 3),
+                "staging_sqlite_bytes": staging_sqlite_bytes, "product_seconds": round(product_seconds, 3),
                 "peak_rss_mib": monitor.peak_rss_mib,
                 "cpu_seconds": round(time.process_time() - monitor.cpu, 3),
                 "seconds": round(time.perf_counter() - monitor.wall, 3)}
