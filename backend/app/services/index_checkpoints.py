@@ -49,12 +49,14 @@ class DiskBudget:
         self.last_details = {}
 
     def measure(self):
-        parts = usage((self.root / "versions", self.root / ".pending"))
+        parts = usage((self.root / "versions", self.root / "archive", self.root / ".pending"))
         free = shutil.disk_usage(self.root).free
         used = sum(parts.values())
         self.peak = max(self.peak, used)
-        self.temporary_peak = max(self.temporary_peak, parts[".pending"])
-        return {"allocated_bytes": used, "versions_bytes": parts["versions"], "pending_bytes": parts[".pending"],
+        archive_work = self.root / "archive" / ".work"
+        work = usage((archive_work,))[".work"] if archive_work.exists() else 0
+        self.temporary_peak = max(self.temporary_peak, parts[".pending"] + work)
+        return {"allocated_bytes": used, "versions_bytes": parts["versions"], "pending_bytes": parts[".pending"], "archive_bytes": parts["archive"],
                 "budget_bytes": self.limit, "filesystem_free_bytes": free, "minimum_free_bytes": self.free_floor,
                 "scratch_reserved_bytes": self.scratch_reserved,
                 "accounting": "allocated_blocks" if hasattr(self.root.stat(), "st_blocks") else "apparent_bytes"}

@@ -4,6 +4,7 @@ import argparse
 from collections import OrderedDict
 import json
 from contextlib import closing, nullcontext
+from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
@@ -18,13 +19,20 @@ from ..engine.bounded_product_index import build
 from ..engine.product_index import Settings, normalise_item_code
 from .market_data import CATEGORY_SCHEMA_MAP
 
+transfer_metrics = ContextVar("postgres_transfer_metrics", default=None)
+
 
 def streamed_frames(db, statement, params, batch_rows):
     """Request a server-side cursor and close it even if a consumer fails."""
     result = db.execute(text(statement).execution_options(yield_per=batch_rows), params)
+    metrics = transfer_metrics.get()
+    if metrics is not None:
+        metrics["price_queries"] += 1
     try:
         columns = list(result.keys())
         for batch in result.partitions(batch_rows):
+            if metrics is not None:
+                metrics["price_rows"] += len(batch)
             yield pd.DataFrame.from_records(batch, columns=columns, coerce_float=True)
     finally:
         result.close()
@@ -56,6 +64,10 @@ def enrich_prices(db, schema, prices, code, product_cache, cache_entries, metada
             FROM {schema}.raw_products
             WHERE category = :code AND id = ANY(:ids) AND product_name IS NOT NULL
         """), {"code": code, "ids": batch})}
+        metrics = transfer_metrics.get()
+        if metrics is not None:
+            metrics["metadata_queries"] += 1
+            metrics["metadata_rows"] += len(found)
         for identifier in batch:
             metadata[identifier] = found.get(identifier)
         if metadata_db is not None:
@@ -99,10 +111,10 @@ def extract_foreign_chunk(db, schema, params, product_cache, batch_rows, cache_e
             yield enrich_prices(db, schema, prices, params["code"], product_cache, cache_entries, metadata_db)
 
 
-def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, cache_entries=16384, metadata_db=None):
+def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, cache_entries=16384, metadata_db=None, *, since=None):
     for code in divisions:
         schema = CATEGORY_SCHEMA_MAP[code]
-        start = period.start_time.date()
+        start = max(period.start_time.date(), since) if since is not None else period.start_time.date()
         end = min((period + 1).start_time.date(), until + timedelta(days=1))
         while start < end:
             chunk_end = end if schema == "public" else min(end, start + timedelta(days=7))

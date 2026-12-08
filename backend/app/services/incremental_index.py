@@ -274,6 +274,8 @@ def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_m
 
     coverage = {"scope": "all_source_groups" if set(sources) == offline_index.ALL_CODES else "source_subset",
                 "sources": sources, "watermarks": None, "strategy": "full_window_reconciliation"}
+    if isinstance(provider, dict) and provider.get("kind") == "archive":
+        coverage.update(strategy="observation_archive", archive=provider["archive"])
     if old and set(old["coverage"]["sources"]) != set(sources):
         raise ValueError("Use a separate state directory for a different source scope")
     previous_hashes = old.get("fingerprints", {})
@@ -465,7 +467,7 @@ def reuse_published_blocks(part, hashes, previous, previous_hashes, batch_rows):
     return reused_days
 
 
-def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib):
+def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *, since=None):
     from ..database import settings as database
 
     endpoint = (database.DATABASE_HOST, database.DATABASE_PORT, database.DATABASE_NAME, database.DATABASE_USER)
@@ -482,7 +484,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib):
         captures = pending / "captures"
         captures.mkdir(exist_ok=True)
         outstanding = []
-        periods = pd.period_range(pd.Period(base, freq="M") - 1, until, freq="M")
+        periods = pd.period_range(since or (pd.Period(base, freq="M") - 1), until, freq="M")
         planned = len(sources) * len(periods)
         with pg.SessionLocal() as db:
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
@@ -507,7 +509,8 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib):
                             page = cache.execute("PRAGMA page_size").fetchone()[0]
                             cache.execute(f"PRAGMA max_page_count = {cap * MIB // page}")
                         with closing(pg.extract_month(db, period, [source], until, lru,
-                                                      batch_rows, 16384, cache)) as batches:
+                                                      batch_rows, 16384, cache,
+                                                      **({"since": since} if since is not None else {}))) as batches:
                             for frame in batches:
                                 if frame.empty:
                                     continue
@@ -594,6 +597,7 @@ def main(argv=None):
     parser.add_argument("--until", type=date.fromisoformat, required=True)
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--stage", type=Path)
+    inputs.add_argument("--archive-version", help="Committed archive ID or current in the state root")
     inputs.add_argument("--sources", nargs="+", choices=sorted(offline_index.ALL_CODES))
     parser.add_argument("--expected-observations", type=int)
     parser.add_argument("--confirm-extraction-complete", action="store_true")
@@ -611,7 +615,10 @@ def main(argv=None):
         parser.error("--timeout must be positive")
     if args.state.resolve().is_relative_to(REPO):
         parser.error("--state must be outside the repository")
-    if args.stage is not None:
+    if args.archive_version:
+        from .observation_archive import engine_provider
+        prepare = engine_provider(args.state, args.archive_version, args.base, args.until)
+    elif args.stage is not None:
         if args.state.resolve().is_relative_to(args.stage.resolve()) or args.stage.resolve().is_relative_to(args.state.resolve()):
             parser.error("--stage and --state must be disjoint")
         prepare = staged_snapshot(args.stage, args.base, args.until, args.batch_rows, args.expected_observations,

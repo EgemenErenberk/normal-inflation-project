@@ -38,6 +38,9 @@ def metadata(path):
     if state["format"] != 1 or state["status"] != "complete":
         raise ValueError("Incomplete or unsupported engine manifest")
     window, scope = state["window"], state["coverage"]
+    archive = scope.get("archive")
+    if archive and archive.get("guarantee") != "full_reconciliation":
+        raise ValueError("Provisional observation archives are ineligible for publication")
     base = window["base"]
     first, last = map(date.fromisoformat, (window["from"], window["until"]))
     reference = pd.Period(base, freq="M")
@@ -78,7 +81,7 @@ def metadata(path):
                                "last_observed_by_month": ranges["classified_last_by_month"]}
                     for division, ranges in canonical_dates.items()}
     return dict(window, source_groups=sources, canonical_observations=observations), {
-        "settings": settings, "run_at": state.get("calculated_at"), "version": method,
+        "settings": settings, "run_at": state.get("calculated_at"), "version": method, "archive": archive,
         "first_day": window["from"], "last_day": window["until"],
     }
 

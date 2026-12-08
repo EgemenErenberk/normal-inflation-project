@@ -186,7 +186,7 @@ def generate(engine, candidate, scratch, previous, *, allow_partial, batch_rows,
     return {
         "format": 1, "status": "validated", "base_period": base, "source_scope": sorted(sources),
         "eligibility": "partial_preview" if failed or sources.keys() != GROUPS else "all_sources_reconciled",
-        "observed_until": source_meta["until"], "engine_version": engine.name,
+        "observed_until": source_meta["until"], "engine_version": engine.name, "observation_archive": info.get("archive"),
         "created_at": datetime.now(timezone.utc).isoformat(), "comparisons": [file.parent.name for file in summaries],
         "comparisons_recomputed": pairs, "product_scratch_bytes": sampled_scratch,
     }
