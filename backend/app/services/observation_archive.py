@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
+import os
 import json
 from pathlib import Path
 import re
@@ -14,12 +15,13 @@ import pyarrow.parquet as pq
 
 from ..engine import bounded_product_index, product_index
 from ..engine.publication_metadata import resolve_version, version_path
-from . import incremental_index as engine, offline_index
+from . import incremental_index as engine, offline_index, ingestion_metadata
 from .index_checkpoints import DiskBudget, MIB, digest_file, inventory, log, read_json, usage
 
 FORMAT = 1
 SUPPORTED = offline_index.ALL_CODES
 SUCCESS = {"ok", "no_classified_prices"}
+CHANGE_AWARE = "metadata_change_aware_preview"
 
 
 def stamp():
@@ -52,7 +54,7 @@ def validate(version, *, physical=True, candidate_id=None):
     window = marker["window"]
     if marker["format"] != FORMAT or marker["version"] != (candidate_id or version.name) or marker["status"] != "committed":
         raise ValueError("Invalid archive manifest or version")
-    if marker["guarantee"] not in {"full_reconciliation", "recent_window_provisional"} or marker["cursor"] is not None:
+    if marker["guarantee"] not in {"full_reconciliation", "recent_window_provisional", CHANGE_AWARE} or marker["cursor"] is not None:
         raise ValueError("Unsupported archive guarantee or cursor")
     if window != window_for(window["base"], date.fromisoformat(window["until"])):
         raise ValueError("Invalid archive calendar")
@@ -63,6 +65,13 @@ def validate(version, *, physical=True, candidate_id=None):
     if (not inputs.is_dir() or (physical and inventory(inputs) != marker["files"])
             or not (version / "changes.json").is_file()):
         raise ValueError("Archive checksum or required artifact mismatch")
+    if marker["guarantee"] == CHANGE_AWARE:
+        metadata = marker.get("ingestion_metadata", {})
+        path = version / "ingestion.sqlite"
+        if metadata.get("format") != ingestion_metadata.FORMAT or not path.is_file():
+            raise ValueError("Archive ingestion metadata missing or incompatible")
+        if physical and digest_file(path) != metadata.get("sha256"):
+            raise ValueError("Archive ingestion metadata checksum mismatch")
     changes = read_json(version / "changes.json")
     if (changes["version"] != marker["version"] or changes["guarantee"] != marker["guarantee"]
             or digest_file(version / "changes.json") != marker["changes_sha256"]):
@@ -126,7 +135,7 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
            disk_mib=1536, scratch_mib=768, min_free_mib=256, keep=2, confirm_bootstrap_origin=False):
     if mode == "exact":
         raise ValueError("Exact incremental extraction is disabled: no verified commit-ordered changes, deletes and metadata history")
-    if (mode not in {"full", "recent", "bootstrap"} or not sources or sources - SUPPORTED
+    if (mode not in {"full", "recent", "bootstrap", "change-aware"} or not sources or sources - SUPPORTED
             or min(timeout, batch_rows, disk_mib, scratch_mib) < 1 or min_free_mib < 0 or keep < 2
             or (mode == "recent" and (recent_days is None or recent_days < 1))):
         raise ValueError("Invalid extraction scope or resource settings")
@@ -182,6 +191,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         raise ValueError("Recent mode needs a full archive from the same verified endpoint and input contract")
     identity = {"window": window, "sources": sorted(sources), "mode": mode, "refresh": refresh,
                 "previous": previous.name if previous else None, "configuration": config, "endpoint": endpoint}
+    if mode == "change-aware":
+        identity["metadata_contract"] = digest_file(Path(ingestion_metadata.__file__))
     if work.exists() and (not (work / "plan.json").is_file() or read_json(work / "plan.json") != identity):
         shutil.rmtree(work)
     work.mkdir(exist_ok=True)
@@ -206,7 +217,54 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     transferred = 0
     transport = Counter()
     monthly = None
-    if sealed is not None:
+    scopes = dict.fromkeys(sources, refresh)
+    metadata_counts = None
+    observation_scope = None
+    if mode == "change-aware":
+        before = work / "ingestion-before.sqlite"
+        after = work / "ingestion-after.sqlite"
+        # A verified query with the same scope is required for the initial
+        # baseline; legacy manifests cannot be annotated retroactively.
+        baseline = previous / "ingestion.sqlite" if prior and prior["guarantee"] == CHANGE_AWARE else None
+        if baseline and (not endpoint or prior["endpoint"] != endpoint or prior["configuration"] != config
+                         or prior["ingestion_metadata"].get("input_contract") != identity["metadata_contract"]
+                         or prior["ingestion_metadata"].get("category_schema_map") != scope_mapping(sources)):
+            raise ValueError("Change-aware baseline endpoint, mapping or configuration differs")
+        metadata_counts = ingestion_metadata.capture(before, sources, timeout, batch_rows, disk, scratch_mib)
+        scopes = {code: str(day) for code, day in ingestion_metadata.refresh_scopes(
+            before, baseline, sources, date.fromisoformat(window["from"]), cutoff,
+            date.fromisoformat(prior["window"]["until"]) if baseline else cutoff).items()}
+        observation_scope = {code: {"from": day, "until": window["until"]} for code, day in sorted(scopes.items())}
+        log("change_aware_scopes", scopes=observation_scope, metadata_rows=metadata_counts)
+        can_resume = (sealed and sealed.get("scopes") == scopes and after.is_file()
+                      and digest_file(after) == sealed.get("metadata_sha256")
+                      and ingestion_metadata.same_metadata(before, after))
+        if can_resume:
+            report = sealed["sources"]
+            log("archive_extraction_resumed", sources=sorted(report), rows_transferred=0)
+        else:
+            seal_path.unlink(missing_ok=True)
+            shutil.rmtree(fresh)
+            fresh.mkdir()
+            report, transferred = fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, disk, transport)
+        after_counts = ingestion_metadata.capture(after, sources, timeout, batch_rows, disk, scratch_mib)
+        if metadata_counts != after_counts or not ingestion_metadata.same_metadata(before, after):
+            seal_path.unlink(missing_ok=True)
+            raise ValueError("Ingestion metadata changed during capture; previous archive preserved")
+        engine.durable_tree(fresh)
+        engine.checkpoint(seal_path, {"sources": report, "files": inventory(fresh), "scopes": scopes,
+                                      "metadata_sha256": digest_file(after)})
+        if baseline and not scopes and prior["window"] == window and ingestion_metadata.same_metadata(before, baseline):
+            shutil.rmtree(work)
+            log("archive_unchanged", archive_version=previous.name, guarantee=CHANGE_AWARE)
+            return {"status": "unchanged", "version": previous.name, "guarantee": CHANGE_AWARE,
+                    "rows_transferred": 0, "metadata_rows": metadata_counts, "postgres_transport": dict(transport),
+                    "reused_partitions": len(prior["partitions"]), "rewritten_partitions": 0, "deleted_partitions": 0,
+                    "wall_seconds": time.perf_counter() - start, "cpu_seconds": time.process_time() - cpu,
+                    "peak_rss_mib": bounded_product_index.memory()[1],
+                    "temporary_bytes_sampled_peak": disk.temporary_peak,
+                    "persistent_bytes": usage((archive,))["archive"]}
+    elif sealed is not None:
         report = sealed["sources"]
         monthly = sealed.get("monthly_fingerprints")
         log("archive_extraction_resumed", sources=sorted(report), rows_transferred=0)
@@ -233,7 +291,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             transfer_metrics.reset(token)
     if set(report) != sources or any(value["status"] not in SUCCESS for value in report.values()):
         raise ValueError("An archive requires all requested sources")
-    if sealed is None:
+    if sealed is None and mode != "change-aware":
         engine.durable_tree(fresh)
         engine.checkpoint(seal_path, {"sources": report, "files": inventory(fresh), "monthly_fingerprints": monthly})
     extracted = time.perf_counter()
@@ -253,7 +311,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         name = "/".join(key)
         if source not in sources or not window["from"] <= day <= window["until"]:
             raise ValueError("Extracted observations outside archive scope")
-        if day < refresh:
+        if source not in scopes or day < scopes[source]:
             if key in fresh_parts:
                 raise ValueError("Extractor returned data outside authoritative refresh")
             chosen, origin, signature = prior_parts[key], previous / "inputs", prior_hashes[name]
@@ -276,6 +334,12 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     version = uuid4().hex
     changes = change_manifest(version, previous.name if previous else None, prior_hashes, hashes,
                               window, report, refresh, mode, started)
+    if mode == "change-aware":
+        changes.update(guarantee=CHANGE_AWARE, refreshed_scopes=observation_scope, refreshed_window=None,
+                       refreshed_partitions=[key for key in sorted(prior_hashes.keys() | hashes.keys())
+                                             if key.split("/")[0] in scopes
+                                             and key.split("/")[1] >= scopes[key.split("/")[0]]],
+                       historical_revision_risk="Metadata-bracketed replay; direct or untracked database edits may remain")
     if previous and not prior:
         changes["affected_sources"] = sorted(sources)
         changes["affected_divisions"] = sorted(SUPPORTED)
@@ -288,7 +352,12 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
              "configuration": config, "endpoint": endpoint,
              "origin_evidence": ("operator_attested" if confirm_bootstrap_origin else "bootstrap_unknown"
                                  if mode == "bootstrap" else "configured_database_endpoint")}
-    if mode != "recent":
+    if mode == "change-aware":
+        os.replace(before, candidate / "ingestion.sqlite")
+        state["ingestion_metadata"] = {"format": ingestion_metadata.FORMAT, "sha256": digest_file(candidate / "ingestion.sqlite"),
+                                       "category_schema_map": scope_mapping(sources), "rows": metadata_counts,
+                                       "input_contract": identity["metadata_contract"]}
+    elif mode != "recent":
         state["monthly_fingerprints"] = monthly
     engine.checkpoint(candidate / "changes.json", changes)
     state["changes_sha256"] = digest_file(candidate / "changes.json")
@@ -306,7 +375,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     shutil.rmtree(work)
     collect(root, versions, destination, keep)
     return {"version": version, "guarantee": changes["guarantee"], "rows_transferred": transferred,
-            "postgres_transport": dict(transport),
+            "postgres_transport": dict(transport), "metadata_rows": metadata_counts,
+            "affected_divisions": changes["affected_divisions"], "deleted_partitions": len(changes["deleted_partitions"]),
             "reused_partitions": len(changes["reused_partitions"]), "rewritten_partitions": len(changes["rewritten_partitions"]),
             "extraction_seconds": extracted - start, "change_seconds": changes_done - extracted,
             "validation_seconds": validation_done - changes_done, "wall_seconds": time.perf_counter() - start,
@@ -315,7 +385,42 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             "persistent_bytes": usage((archive,))["archive"]}
 
 
-def engine_provider(root, requested, base, until):
+def scope_mapping(sources):
+    return {code: ingestion_metadata.CATEGORY_SCHEMA_MAP[code] for code in sorted(sources)}
+
+
+def fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, disk, transport):
+    from .postgres_index import transfer_metrics
+
+    groups = defaultdict(set)
+    for code, day in scopes.items():
+        groups[day].add(code)
+    report = {code: dict(status="ok") for code in read_json(work / "plan.json")["sources"] if code not in scopes}
+    transferred = 0
+    token = transfer_metrics.set(transport)
+    try:
+        for day, codes in sorted(groups.items()):
+            pending = work / ("replay-" + day)
+            pending.mkdir(exist_ok=True)
+            for name in ("partition-work", "metadata.sqlite"):
+                path = pending / name
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            fetch = engine.postgres_snapshot(window["base"], date.fromisoformat(window["until"]), codes, timeout,
+                                             batch_rows, scratch_mib, since=date.fromisoformat(day))
+            statuses, rows, _ = fetch(fresh, disk, pending, None, {})
+            if statuses.keys() != codes or any(value["status"] not in SUCCESS for value in statuses.values()):
+                raise ValueError("Authoritative replay failed for required categories")
+            report.update(statuses)
+            transferred += rows
+    finally:
+        transfer_metrics.reset(token)
+    return report, transferred
+
+
+def engine_provider(root, requested, base, until, *, allow_change_aware_preview=False):
     archive = root / "archive"
     path = resolve_version(archive) if requested == "current" else version_path(archive, requested)
     marker = validate(path, physical=False)
@@ -324,8 +429,10 @@ def engine_provider(root, requested, base, until):
     if marker["configuration"] != engine.configuration(base):
         raise ValueError("Archive input contract differs from the engine")
     provenance = {"version": path.name, "guarantee": marker["guarantee"]}
-    if provenance["guarantee"] != "full_reconciliation":
-        raise ValueError("Recent-window archives are preview-only and cannot activate an engine result")
+    if provenance["guarantee"] != "full_reconciliation" and not (
+        allow_change_aware_preview and provenance["guarantee"] == CHANGE_AWARE
+    ):
+        raise ValueError("Recent-window and change-aware archives are preview-only and cannot activate an engine result")
 
     def prepare(stage, check_disk):
         current = validate(path)
@@ -358,8 +465,13 @@ def collect(root, versions, current, keep):
     paths = sorted((path for path in versions.iterdir() if path != current and re.fullmatch(r"[0-9a-f]{32}", path.name)
                     and (path / "archive.json").is_file()),
                    key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    current_guarantee = read_json(current / "archive.json")["guarantee"]
+    fallback = None
+    if current_guarantee == CHANGE_AWARE:
+        fallback = next((path for path in paths if read_json(path / "archive.json").get("guarantee")
+                         == "full_reconciliation"), None)
     for path in paths[keep - 1:]:
-        if path.name != pin:
+        if path.name != pin and path != fallback:
             shutil.rmtree(path)
 
 
@@ -367,7 +479,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("action", choices=["update", "inspect", "validate", "changes", "rollback", "gc"])
-    parser.add_argument("--mode", choices=["full", "recent", "exact", "bootstrap"], default="full")
+    parser.add_argument("--mode", choices=["full", "recent", "exact", "bootstrap", "change-aware"], default="full")
     parser.add_argument("--base", default="2026-11")
     parser.add_argument("--until", type=date.fromisoformat)
     parser.add_argument("--sources", nargs="+", choices=sorted(SUPPORTED), default=sorted(SUPPORTED))

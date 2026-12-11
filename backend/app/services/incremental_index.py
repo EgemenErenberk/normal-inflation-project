@@ -598,6 +598,8 @@ def main(argv=None):
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--stage", type=Path)
     inputs.add_argument("--archive-version", help="Committed archive ID or current in the state root")
+    parser.add_argument("--allow-change-aware-preview", action="store_true",
+                        help="Calculate a change-aware archive in an isolated state; publication is blocked")
     inputs.add_argument("--sources", nargs="+", choices=sorted(offline_index.ALL_CODES))
     parser.add_argument("--expected-observations", type=int)
     parser.add_argument("--confirm-extraction-complete", action="store_true")
@@ -617,7 +619,8 @@ def main(argv=None):
         parser.error("--state must be outside the repository")
     if args.archive_version:
         from .observation_archive import engine_provider
-        prepare = engine_provider(args.state, args.archive_version, args.base, args.until)
+        prepare = engine_provider(args.state, args.archive_version, args.base, args.until,
+                                  allow_change_aware_preview=args.allow_change_aware_preview)
     elif args.stage is not None:
         if args.state.resolve().is_relative_to(args.stage.resolve()) or args.stage.resolve().is_relative_to(args.state.resolve()):
             parser.error("--stage and --state must be disjoint")
