@@ -1,10 +1,8 @@
 """Synthetic change-aware versus full archive and calculation benchmark."""
-from contextlib import closing
 from datetime import date, timedelta
 import argparse
 import json
 from pathlib import Path
-import sqlite3
 from tempfile import TemporaryDirectory
 import time
 from unittest.mock import patch
@@ -49,8 +47,7 @@ def run(products):
         fetch.checkpoint_identity = {"endpoint": "simulated"}
         return fetch
 
-    def capture(path, *args):
-        path.unlink(missing_ok=True)
+    def visit(sources, timeout, batch_rows, disk, consume):
         records = {
             "files": [("public", ["prices", "01", "2026-11-29", "new" if revision else "old"])],
             "products": [(schema, [code, str(index), code, name, name, item, *([None] * 6)])
@@ -59,13 +56,14 @@ def run(products):
             "runs": [(schema, ["1", "2026-11-01", "2026-11-01", None, "success", None])
                      for schema in ("public", "s88")],
         }
-        with closing(sqlite3.connect(path)) as db, db:
-            for table, fields in metadata.TABLES.items():
-                db.execute(f"CREATE TABLE {table} ({','.join(('schema', *fields))})")
-                db.executemany(f"INSERT INTO {table} VALUES ({','.join('?' for _ in ('schema', *fields))})",
-                               ((schema, *("0" if value is None else "1" + value for value in row))
-                                for schema, row in records[table]))
-        args[-2]()  # Sample allocated disk with the synthetic metadata file present.
+        for name, rows in records.items():
+            for schema in ("public", "s88"):
+                group = [tuple("0" if value is None else "1" + value for value in row)
+                         for owner, row in rows if owner == schema]
+                for start in range(0, len(group), batch_rows):
+                    consume(name, schema, group[start:start + batch_rows])
+                    disk.during_calculation()
+        disk()
         return {name: len(rows) for name, rows in records.items()}
 
     def update(root, mode):
@@ -79,7 +77,7 @@ def run(products):
         result = engine.reconcile(root, prepare, base="2026-11", until=END)
         return {"wall_seconds": time.perf_counter() - start, "divisions": sorted(result["calculated"])}
 
-    with TemporaryDirectory(prefix="change-aware-profile-") as temp,             patch.object(engine, "postgres_snapshot", provider), patch.object(metadata, "capture", capture):
+    with TemporaryDirectory(prefix="change-aware-profile-") as temp,             patch.object(engine, "postgres_snapshot", provider), patch.object(metadata, "visit_catalog", visit):
         root = Path(temp)
         preview, full = root / "preview", root / "full"
         output = {"baseline": update(preview, "change-aware")}

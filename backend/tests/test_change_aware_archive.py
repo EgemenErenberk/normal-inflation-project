@@ -8,7 +8,7 @@ import pytest
 
 from backend.app.services import ingestion_metadata as metadata, incremental_index as engine
 from backend.app.services import observation_archive as archive
-from backend.app.services.index_checkpoints import read_json
+from backend.app.services.index_checkpoints import digest_file, read_json
 from backend.app.engine.publication_metadata import resolve_version
 from backend.app.engine import common_basket, publication_metadata
 from backend.app.engine.publication_stats import ProductStore
@@ -16,17 +16,6 @@ from backend.app.services.publish_inflation import inputs, read_items
 
 BASE = "2026-11"
 END = date(2026, 11, 30)
-
-
-def snapshot(path, values):
-    path.unlink(missing_ok=True)
-    with closing(sqlite3.connect(path)) as db, db:
-        for table, fields in metadata.TABLES.items():
-            db.execute(f"CREATE TABLE {table} ({','.join(('schema', *fields))})")
-            for schema, row in values[table]:
-                params = [schema, *("0" if row.get(field) is None else "1" + str(row[field]) for field in fields)]
-                db.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in params)})", params)
-    return {table: len(rows) for table, rows in values.items()}
 
 
 def product(schema, code, identifier, store, item):
@@ -58,12 +47,16 @@ def catalog(monkeypatch):
     mutate = []
     endpoint = ["test-endpoint"]
 
-    def capture(path, *args):
+    def visit(sources, timeout, batch_rows, disk, consume):
         if mutate:
             action = mutate.pop(0)
             if action:
                 action()
-        return snapshot(path, values)
+        for table, fields in metadata.TABLES.items():
+            for schema, row in values[table]:
+                consume(table, schema, [tuple("0" if row.get(field) is None else "1" + str(row[field])
+                                              for field in fields)])
+        return {table: len(rows) for table, rows in values.items()}
 
     def provider(base, until, codes, timeout, batch_rows, scratch_mib, *, since):
         def fetch(output, disk, *_):
@@ -84,7 +77,7 @@ def catalog(monkeypatch):
         fetch.checkpoint_identity = {"endpoint": endpoint[0]}
         return fetch
 
-    monkeypatch.setattr(metadata, "capture", capture)
+    monkeypatch.setattr(metadata, "visit_catalog", visit)
     monkeypatch.setattr(engine, "postgres_snapshot", provider)
     return values, prices, calls, mutate, endpoint
 
@@ -174,8 +167,10 @@ def test_format_one_needs_fresh_baseline_and_cutoff_is_contiguous(tmp_path, cata
     assert "ingestion_metadata" not in archive.validate(old)
     update(tmp_path)
     assert calls[-1][1] == date(2026, 10, 1)
+    metadata_database = current(tmp_path) / "ingestion.sqlite"
     update(tmp_path, until=date(2026, 12, 4))
     assert calls[-1][1] == date(2026, 12, 1)
+    assert metadata_database.samefile(current(tmp_path) / "ingestion.sqlite")
     assert archive.validate(old)["guarantee"] == "full_reconciliation"
 
 
@@ -233,11 +228,39 @@ def test_change_aware_checkpoint_survives_failed_activation_and_revalidates(tmp_
         with pytest.raises(OSError, match="activation interrupted"):
             update(tmp_path)
     assert current(tmp_path) == original
+    work = tmp_path / "archive" / ".work"
+    assert (work / "ingestion-verified.sqlite").samefile(work / "ingestion-before.sqlite")
+    assert not (work / "ingestion-after.sqlite").exists()
     count = len(calls)
     assert update(tmp_path)["rows_transferred"] == 0
     assert len(calls) == count
     archive.maintenance(tmp_path, "rollback", original.name)
     assert current(tmp_path) == original
+
+
+def test_legacy_generation_requires_rebaseline_and_remains_rollback_capable(tmp_path, catalog):
+    update(tmp_path)
+    original = current(tmp_path)
+    database = original / "ingestion.sqlite"
+    database.unlink()
+    with closing(sqlite3.connect(database)) as legacy, legacy:
+        legacy.execute("CREATE TABLE products (schema TEXT,category TEXT,id TEXT)")
+    manifest = read_json(original / "archive.json")
+    manifest["ingestion_metadata"].update(format=1, sha256=digest_file(database))
+    engine.checkpoint(original / "archive.json", manifest)
+    with pytest.raises(ValueError, match="--rebaseline-metadata"):
+        update(tmp_path)
+    assert current(tmp_path) == original
+    newer = archive.update(tmp_path, BASE, END, {"01", "08"}, mode="change-aware",
+                           rebaseline_metadata=True, disk_mib=64, scratch_mib=8)
+    assert newer["rows_transferred"] > 0
+    assert archive.validate(current(tmp_path))["ingestion_metadata"]["format"] == 2
+    archive.maintenance(tmp_path, "rollback", original.name)
+    assert archive.validate(current(tmp_path))["ingestion_metadata"]["format"] == 1
+    with database.open("ab") as stream:
+        stream.write(b"corruption")
+    with pytest.raises(ValueError, match="checksum"):
+        update(tmp_path)
 
 
 @pytest.mark.parametrize("issue,message", [("running", "Unfinished"), ("failed", "unsuccessful"),
