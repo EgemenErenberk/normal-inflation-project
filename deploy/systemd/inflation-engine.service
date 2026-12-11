@@ -1,0 +1,11 @@
+[Unit]
+Description=Normal Inflation Project - Daily Calculation Engine
+After=network.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/normal-inflation-project/backend
+EnvironmentFile=/opt/normal-inflation-project/backend/.env
+# Not: SSH sonrası gerçek çalıştırma komutu (entrypoint) netleştirilip güncellenecek
+ExecStart=/opt/normal-inflation-project/backend/.venv/bin/python -m app.pipeline.run_daily
