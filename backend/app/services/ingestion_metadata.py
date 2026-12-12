@@ -31,6 +31,10 @@ WORDS = re.compile(rb"[A-Za-z]{4,}")
 TOKEN = re.compile(bytes((255,)) + rb"(.)", re.DOTALL)
 
 
+class IngestionStateError(ValueError):
+    """A source cannot be verified while its ingestion state is unsafe."""
+
+
 def value(encoded):
     return encoded[1:] if encoded.startswith("1") else None
 
@@ -164,7 +168,7 @@ def visit_catalog(sources, timeout, batch_rows, disk, consume):
                 SELECT 1 FROM {schema}.ingestion_runs WHERE finished_at IS NULL LIMIT 1
             """)).first()
             if running:
-                raise ValueError(f"Unfinished ingestion in {schema}")
+                raise IngestionStateError(f"Unfinished ingestion in {schema}")
             for name in ("runs", "files", "products"):
                 columns = TABLES[name]
                 # Text with a typed null prefix is exact across Python and FDW adapters.
@@ -184,12 +188,12 @@ def visit_catalog(sources, timeout, batch_rows, disk, consume):
             run = remote.execute(text(f"SELECT status,finished_at FROM {schema}.ingestion_runs "
                                       "ORDER BY started_at DESC NULLS LAST,id DESC LIMIT 1")).first()
             if not run or run[0] != "success" or run[1] is None:
-                raise ValueError(f"Latest ingestion is missing, unfinished or unsuccessful in {schema}")
+                raise IngestionStateError(f"Latest ingestion is missing, unfinished or unsuccessful in {schema}")
             replay = remote.execute(text(f"SELECT status,finished_at FROM {schema}.ingestion_runs "
                                          "WHERE data_date IS NOT NULL OR status IS DISTINCT FROM 'success' "
                                          "ORDER BY started_at DESC NULLS LAST,id DESC LIMIT 1")).first()
             if replay and (replay[0] != "success" or replay[1] is None):
-                raise ValueError(f"Latest material ingestion did not succeed in {schema}")
+                raise IngestionStateError(f"Latest material ingestion did not succeed in {schema}")
     return counts
 
 
@@ -321,7 +325,7 @@ def same_metadata(left, right):
                    for table in TABLES for side in ("main", "prior"))
 
 
-def refresh_scopes(current, previous, sources, first, cutoff, old_cutoff):
+def refresh_scopes(current, previous, sources, first, cutoff, old_cutoff, *, recovered=()):
     if previous is None:
         return dict.fromkeys(sources, first)
     by_schema = {schema: {code for code in sources if CATEGORY_SCHEMA_MAP[code] == schema}
@@ -355,7 +359,10 @@ def refresh_scopes(current, previous, sources, first, cutoff, old_cutoff):
                 known = {code for code, owner in CATEGORY_SCHEMA_MAP.items() if owner == schema}
                 categories = (old | new) & by_schema[schema] if old and new and old | new <= known else by_schema[schema]
                 mark(categories, value(day))
-        for schema, _, _, finished, day, status, _ in differences(db, "runs", "main"):
+        for row in differences(db, "runs", "main"):
+            schema, _, _, finished, day, status, _ = row
+            if row in recovered:
+                continue
             if value(status) != "success" or value(finished) is None:
                 raise ValueError(f"New or modified unsuccessful ingestion evidence in {schema}")
             if value(day) is not None:

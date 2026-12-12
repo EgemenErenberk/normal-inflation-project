@@ -1,6 +1,7 @@
 from collections import defaultdict
+from copy import deepcopy
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import sqlite3
 
 import pandas as pd
@@ -82,8 +83,179 @@ def catalog(monkeypatch):
     return values, prices, calls, mutate, endpoint
 
 
-def update(root, mode="change-aware", until=END):
-    return archive.update(root, BASE, until, {"01", "08"}, mode=mode, disk_mib=64, scratch_mib=8)
+def update(root, mode="change-aware", until=END, *, sources=None, **options):
+    return archive.update(root, BASE, until, sources or {"01", "08"}, mode=mode,
+                          **({"disk_mib": 64, "scratch_mib": 8} | options))
+
+
+@pytest.fixture()
+def recovery(tmp_path, catalog):
+    root = tmp_path / "state"
+    sources = {"01", "07", "08"}
+    values, prices, calls, mutate, _ = catalog
+    values["products"].append(product("s88", "07", 2, "D", "0711101"))
+    prices.append(dict(prices[-3], category="07", source_id="D", store="D", sub_category_number="0711101"))
+    first = update(root, sources=sources)["version"]
+    now = datetime.now(timezone.utc)
+
+    def run(identifier, hours, git, **kwargs):
+        return dict(id=str(identifier), started_at=(now - timedelta(hours=hours)).isoformat(),
+                    finished_at=(now - timedelta(hours=hours - 1)).isoformat(), git_commit=git * 40, **kwargs)
+
+    failed = run(28, 9, "a", data_date=None)
+    earlier = run(27, 13, "c", data_date=None)
+    success = run(29, 5, "b", data_date="2026-11-25")
+    values["runs"].extend([("s88", dict(item, status="failed", written_rows=0)) for item in (earlier, failed)])
+    values["runs"].append(("s88", dict(success, status="success")))
+    # The old price changed despite the failed run reporting zero counters.
+    prices[-1]["price"] = 2.5
+    values["files"][0][1]["blob_sha"] = "unrelated-public-update"
+    proof = dict(schema="s88", raw_categories=["07", "08"], failed=[earlier, failed], recovery=success,
+                 approval=dict(operator="fixture operator", decision="approve_full_schema_replay",
+                               approved_at=(now - timedelta(hours=1)).isoformat(),
+                               expires_at=(now + timedelta(hours=1)).isoformat()),
+                 reconciliation=dict(coverage_verified=True, catalog_completed=True,
+                                     evidence=["Matched source tree and catalog logs"], known_exceptions=[]))
+    document = {"format": 1, "recoveries": [proof]}
+
+    def perform(*, approved=True, **kwargs):
+        return update(root, sources=sources, recovery_evidence=document if approved else None, **kwargs)
+
+    return root, first, document, perform
+
+
+def test_recovery_replays_full_schema_and_matches_independent_full_archive(tmp_path, catalog, recovery):
+    root, first, document, perform = recovery
+    _, _, calls, _, _ = catalog
+    work = root / "archive" / ".work"
+    with pytest.raises(ValueError, match="unsuccessful ingestion"):
+        perform(approved=False)
+    assert current(root).name == first
+    assert not list(work.glob("ingestion-*.sqlite"))
+
+    previous_manifest = current(root) / "archive.json"
+    baseline = read_json(previous_manifest)
+    baseline["ingestion_metadata"]["input_contract"] = sorted(archive.PRIOR_METADATA_CONTRACTS)[0]
+    engine.checkpoint(previous_manifest, baseline)
+    cutoff = date(2026, 12, 4)
+    perform(until=cutoff)
+    recovered = current(root)
+    assert calls[-2:] == [({"07", "08"}, date(2026, 10, 1)), ({"01"}, date(2026, 11, 15))]
+    changes = read_json(recovered / "changes.json")
+    assert changes["refreshed_scopes"] == {
+        "01": {"from": "2026-11-15", "until": "2026-12-04"},
+        **{code: {"from": "2026-10-01", "until": "2026-12-04"} for code in ("07", "08")},
+    }
+    state = archive.validate(recovered)
+    assert state["guarantee"] == archive.CHANGE_AWARE
+    assert state["ingestion_recoveries"][0]["proof"] == document["recoveries"][0]
+    reference = tmp_path / "reference"
+    update(reference, "full", cutoff, sources={"01", "07", "08"})
+    assert state["partitions"] == archive.validate(current(reference))["partitions"]
+
+    for approved in (True, False):
+        assert perform(approved=approved, until=cutoff)["status"] == "unchanged"
+    assert current(root) == recovered
+    archive.maintenance(root, "rollback", first)
+    assert current(root).name == first
+    with pytest.raises(ValueError, match="unsuccessful ingestion"):
+        perform(approved=False, until=cutoff)
+    archive.maintenance(root, "rollback", recovered.name)
+    assert archive.validate(current(root))["ingestion_recoveries"] == state["ingestion_recoveries"]
+
+
+@pytest.mark.parametrize("issue,message", [
+    ("schema", "assigned raw categories"), ("id", "is missing"), ("commit", "differs from approval"),
+    ("time", "differs from approval"), ("expired", "stale"), ("scope", "assigned raw categories"),
+    ("partial", "unsuccessful ingestion"), ("catalog", "catalog completion"),
+])
+def test_recovery_evidence_fails_closed(recovery, issue, message):
+    root, first, document, perform = recovery
+    proof = document["recoveries"][0]
+    if issue == "schema":
+        proof["schema"] = "public"
+    elif issue == "id":
+        proof["failed"][0]["id"] = "100"
+    elif issue == "commit":
+        proof["recovery"]["git_commit"] = "e" * 40
+    elif issue == "time":
+        proof["failed"][0]["started_at"] = proof["failed"][0]["finished_at"]
+    elif issue == "expired":
+        proof["approval"]["expires_at"] = datetime.now(timezone.utc).isoformat()
+    elif issue == "scope":
+        proof["raw_categories"] = ["08"]
+    elif issue == "partial":
+        proof["failed"].pop()
+    elif issue == "catalog":
+        proof["reconciliation"]["catalog_completed"] = False
+    with pytest.raises(ValueError, match=message):
+        perform()
+    assert current(root).name == first
+    assert not list((root / "archive" / ".work").glob("ingestion-*.sqlite"))
+
+
+def test_recovery_rejects_new_and_modified_failures(catalog, recovery):
+    root, first, document, perform = recovery
+    values, _, _, _, _ = catalog
+    row = deepcopy(values["runs"][-2][1])
+    values["runs"].append(("s88", dict(row, id="31")))
+    with pytest.raises(ValueError, match="unsuccessful ingestion"):
+        perform()
+    assert current(root).name == first
+    values["runs"].pop()
+    recovered = perform()["version"]
+    values["runs"][-2][1]["git_commit"] = "f" * 40
+    with pytest.raises(ValueError, match="differs from approval"):
+        perform(approved=False)
+    assert current(root).name == recovered
+    assert document["recoveries"][0]["failed"][1]["git_commit"] == "a" * 40
+
+
+def test_recovery_metadata_drift_and_disk_error_leave_previous_archive(catalog, recovery):
+    root, first, _, perform = recovery
+    values, _, _, mutate, _ = catalog
+    with pytest.raises(OSError, match="budget"):
+        perform(disk_mib=1)
+    mutate.extend([None, lambda: values["files"][0][1].update(blob_sha="raced")])
+    with pytest.raises(ValueError, match="changed during"):
+        perform()
+    assert current(root).name == first
+    assert not list((root / "archive" / ".work").glob("ingestion-*.sqlite"))
+
+
+def test_recovery_resumes_sealed_replay_after_activation_failure(catalog, recovery, monkeypatch):
+    root, first, _, perform = recovery
+    _, _, calls, _, _ = catalog
+    real = engine.checkpoint
+
+    def fail(path, data):
+        if path == root / "archive" / "current.json":
+            raise OSError("activation interrupted")
+        return real(path, data)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(engine, "checkpoint", fail)
+        with pytest.raises(OSError, match="activation interrupted"):
+            perform()
+    work = root / "archive" / ".work"
+    assert current(root).name == first
+    assert (work / "ingestion-verified.sqlite").samefile(work / "ingestion-before.sqlite")
+    with pytest.raises(ValueError, match="sealed recovery checkpoint"):
+        perform(approved=False)
+    assert (work / "fresh.json").is_file()
+
+    def running(*args):
+        raise metadata.IngestionStateError("Unfinished ingestion in s88")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(metadata, "verify", running)
+        with pytest.raises(ValueError, match="Unfinished ingestion"):
+            perform()
+    assert (work / "fresh.json").is_file()
+    assert current(root).name == first
+    count = len(calls)
+    assert perform()["rows_transferred"] == 0
+    assert len(calls) == count
 
 
 def current(root):
@@ -264,6 +436,7 @@ def test_legacy_generation_requires_rebaseline_and_remains_rollback_capable(tmp_
 
 
 @pytest.mark.parametrize("issue,message", [("running", "Unfinished"), ("failed", "unsuccessful"),
+                                           ("material_failure", "Latest material ingestion did not succeed"),
                                            ("permission", "FDW permission")])
 def test_live_adapter_checks_schema_availability_and_ingestion_evidence(tmp_path, monkeypatch, issue, message):
     from backend.app.services.index_checkpoints import DiskBudget, MIB
@@ -295,6 +468,8 @@ def test_live_adapter_checks_schema_availability_and_ingestion_evidence(tmp_path
             if "finished_at IS NULL" in sql:
                 return Result([(1,)] if issue == "running" else [])
             if "ORDER BY started_at" in sql:
+                if issue == "material_failure" and "WHERE data_date" not in sql:
+                    return Result([("success", "2026-11-30")])
                 return Result([("failed", "2026-11-30")])
             return Result()
 
