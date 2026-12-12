@@ -19,8 +19,9 @@ def allocated(stat):
     return stat.st_blocks * 512 if hasattr(stat, "st_blocks") else stat.st_size
 
 
-def usage(paths, *, physical=True):
-    seen = set()
+def usage(paths, *, physical=True, seen=None):
+    if seen is None:
+        seen = set()
     result = {}
     for root in paths:
         total = 0
@@ -43,6 +44,7 @@ class DiskBudget:
         self.free_floor = free_floor
         self.peak = 0
         self.temporary_peak = 0
+        self.minimum_free_observed = None
         self.context = {}
         self.last_check = 0.0
         self.scratch_reserved = 0
@@ -51,11 +53,17 @@ class DiskBudget:
     def measure(self):
         parts = usage((self.root / "versions", self.root / "archive", self.root / ".pending"))
         free = shutil.disk_usage(self.root).free
+        self.minimum_free_observed = free if self.minimum_free_observed is None else min(self.minimum_free_observed, free)
         used = sum(parts.values())
         self.peak = max(self.peak, used)
         archive_work = self.root / "archive" / ".work"
-        work = usage((archive_work,))[".work"] if archive_work.exists() else 0
-        self.temporary_peak = max(self.temporary_peak, parts[".pending"] + work)
+        if archive_work.exists():
+            seen = set()
+            usage((self.root / "versions", self.root / "archive" / "versions"), seen=seen)
+            temporary = sum(usage((self.root / ".pending", archive_work), seen=seen).values())
+        else:
+            temporary = parts[".pending"]
+        self.temporary_peak = max(self.temporary_peak, temporary)
         return {"allocated_bytes": used, "versions_bytes": parts["versions"], "pending_bytes": parts[".pending"], "archive_bytes": parts["archive"],
                 "budget_bytes": self.limit, "filesystem_free_bytes": free, "minimum_free_bytes": self.free_floor,
                 "scratch_reserved_bytes": self.scratch_reserved,

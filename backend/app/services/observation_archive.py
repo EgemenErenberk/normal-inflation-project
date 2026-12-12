@@ -28,6 +28,32 @@ PRIOR_METADATA_CONTRACTS = {
     "a95ca1ffcbd6b73ff9aba80b27289eaaaa3443b85756437e8c1fb309a2b86b98",
     "6055c381c84db44ade1b73f4a8bb0ba2fb0746fc970ce4495ab10656fd72aab9",
 }
+# Phase 4.7 digests (LF and CRLF). These files changed transport/checkpoint
+# mechanics only. Other inputs and methodology must still match exactly.
+LEGACY_ARCHIVE_INPUTS = {
+    "incremental_index.py": {
+        "855c72816a86396e4cc4f4e1518bf0379b03798ec047c0ab74e59228fd406edf",
+        "a830b3e65793824867ac274b2b251f2f5c9d864baed5664b3a72e01266a8de60",
+    },
+    "postgres_index.py": {
+        "faa84e4f6e0e7fd5d80ef1aa6d8356f88656863d9efeda76befa4ea81ee99e32",
+        "1117f52e0139c9170eeb7a0b1c0b8775a67c19cdc76199b81b3e268f9befb681",
+    },
+    "index_checkpoints.py": {
+        "4e436c76c936bb5add781adcc1ebb3815e594bbc8493bf44ff7c79e55f1ea2bb",
+        "f879ba08735afd64c039ef3b9aae13cfad52f6932b96b5685c6a0f3df82586c5",
+    },
+}
+
+
+def compatible_archive_config(saved, current):
+    if saved == current:
+        return True
+    contract = saved.get("input_contract", {})
+    if not all(contract.get(name) in digests for name, digests in LEGACY_ARCHIVE_INPUTS.items()):
+        return False
+    return saved | {"input_contract": contract | {name: current["input_contract"][name]
+                                                  for name in LEGACY_ARCHIVE_INPUTS}} == current
 
 
 def stamp():
@@ -215,7 +241,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
                                      since=date.fromisoformat(refresh) if mode == "recent" else None)
              if bootstrap is None or confirm_bootstrap_origin else None)
     endpoint = fetch.checkpoint_identity.get("endpoint") if fetch else None
-    if mode == "recent" and (not endpoint or prior["endpoint"] != endpoint or prior["configuration"] != config):
+    if mode == "recent" and (not endpoint or prior["endpoint"] != endpoint
+                             or not compatible_archive_config(prior["configuration"], config)):
         raise ValueError("Recent mode needs a full archive from the same verified endpoint and input contract")
     identity = {"window": window, "sources": sorted(sources), "mode": mode, "refresh": refresh,
                 "previous": previous.name if previous else None, "configuration": config, "endpoint": endpoint}
@@ -226,7 +253,10 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             identity["recovery_evidence"] = recoveries
     plan = work / "plan.json"
     old_plan = read_json(plan) if plan.is_file() else {}
-    if work.exists() and old_plan != identity:
+    sealed_plan = (work / "fresh.json").is_file()
+    compatible_seal = (sealed_plan and compatible_archive_config(old_plan.get("configuration", {}), config)
+                       and (old_plan | {"configuration": config}) == identity)
+    if work.exists() and old_plan != identity and not compatible_seal:
         if ((recoveries or old_plan.get("recovery_evidence")) and (work / "fresh.json").exists()
                 and old_plan.get("previous") == identity["previous"]):
             raise ValueError("A sealed recovery checkpoint exists; resume with the same plan or move it aside")
@@ -245,6 +275,12 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
+    if mode == "change-aware" and sealed is None:
+        # Discard obsolete unsealed bytes before taking the initial disk
+        # measurement. A prior budget failure may have left no headroom.
+        for replay in work.glob("replay-*"):
+            if re.fullmatch(r"replay-\d{4}-\d{2}-\d{2}", replay.name) and replay.is_dir():
+                shutil.rmtree(replay)
     disk()
     fresh.mkdir(exist_ok=True)
     candidate = work / "candidate"
@@ -263,7 +299,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         baseline = previous / "ingestion.sqlite" if prior and prior["guarantee"] == CHANGE_AWARE else None
         if baseline:
             saved = prior["ingestion_metadata"]
-            if not endpoint or prior["endpoint"] != endpoint or prior["configuration"] != config or (
+            if not endpoint or prior["endpoint"] != endpoint or not compatible_archive_config(prior["configuration"], config) or (
                     saved.get("category_schema_map") != scope_mapping(sources)):
                 raise ValueError("Change-aware baseline endpoint, mapping or configuration differs")
             compatible = (saved["format"] == ingestion_metadata.FORMAT and saved.get("input_contract") in
@@ -302,7 +338,9 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             report = sealed["sources"]
             log("archive_extraction_resumed", sources=sorted(report), rows_transferred=0)
         else:
-            report, transferred = fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, disk, transport)
+            reconcile_days = daily_reconciler(previous, prior, batch_rows) if prior else None
+            report, transferred = fetch_scopes(fresh, work, scopes, window, timeout, batch_rows,
+                                               scratch_mib, disk, transport, reconcile_days=reconcile_days)
         try:
             after_counts = ingestion_metadata.verify(before, sources, timeout, batch_rows, disk)
             if metadata_counts != after_counts:
@@ -327,6 +365,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
                     "wall_seconds": time.perf_counter() - start, "cpu_seconds": time.process_time() - cpu,
                     "peak_rss_mib": bounded_product_index.memory()[1],
                     "temporary_bytes_sampled_peak": disk.temporary_peak,
+                    "allocated_bytes_sampled_peak": disk.peak, "filesystem_free_bytes_sampled_min": disk.minimum_free_observed,
                     "persistent_bytes": usage((archive,))["archive"]}
     elif sealed is not None:
         report = sealed["sources"]
@@ -451,6 +490,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             "validation_seconds": validation_done - changes_done, "wall_seconds": time.perf_counter() - start,
             "cpu_seconds": time.process_time() - cpu, "peak_rss_mib": bounded_product_index.memory()[1],
             "temporary_bytes_sampled_peak": disk.temporary_peak,
+            "allocated_bytes_sampled_peak": disk.peak, "filesystem_free_bytes_sampled_min": disk.minimum_free_observed,
             "persistent_bytes": usage((archive,))["archive"]}
 
 
@@ -458,7 +498,33 @@ def scope_mapping(sources):
     return {code: ingestion_metadata.CATEGORY_SCHEMA_MAP[code] for code in sorted(sources)}
 
 
-def fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, disk, transport):
+def daily_reconciler(previous, prior, batch_rows):
+    inputs = previous / "inputs"
+    cached = daily_parts(inputs)
+    signatures = prior["partitions"]
+
+    def reconcile(part, start, end):
+        reused = set()
+        eligible = {key: files for key, files in daily_parts(part).items()
+                    if key in cached and start <= files[0][0] < end}
+        for key, signature in engine.fingerprints(eligible, batch_rows).items():
+            if signature != signatures[key]:
+                continue
+            old = cached[tuple(key.split("/"))]
+            for _, path in old:
+                if digest_file(path) != prior["files"].get(path.relative_to(inputs).as_posix()):
+                    raise ValueError(f"Previous archive checksum mismatch during replay: {key}")
+            if engine.fingerprints({tuple(key.split("/")): old}, batch_rows)[key] != signature:
+                raise ValueError(f"Previous archive logical fingerprint mismatch during replay: {key}")
+            for _, path in eligible[tuple(key.split("/"))]:
+                path.unlink()
+            reused.update(path.parent for _, path in engine.copy_files(old, part, inputs))
+        return reused
+
+    return reconcile
+
+
+def fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, disk, transport, *, reconcile_days=None):
     from .postgres_index import transfer_metrics
 
     groups = defaultdict(set)
@@ -479,7 +545,10 @@ def fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, 
                     path.unlink(missing_ok=True)
             fetch = engine.postgres_snapshot(window["base"], date.fromisoformat(window["until"]), codes, timeout,
                                              batch_rows, scratch_mib, since=date.fromisoformat(day))
-            statuses, rows, _ = fetch(fresh, disk, pending, None, {})
+            if getattr(fetch, "partitioned", False):
+                statuses, rows, _ = fetch(fresh, disk, pending, None, {}, reconcile_days=reconcile_days)
+            else:
+                statuses, rows, _ = fetch(fresh, disk, pending, None, {})
             if statuses.keys() != codes or any(value["status"] not in SUCCESS for value in statuses.values()):
                 raise ValueError("Authoritative replay failed for required categories")
             report.update(statuses)
@@ -495,7 +564,7 @@ def engine_provider(root, requested, base, until, *, allow_change_aware_preview=
     marker = validate(path, physical=False)
     if marker["window"] != window_for(base, until):
         raise ValueError("Archive does not match requested calculation window")
-    if marker["configuration"] != engine.configuration(base):
+    if not compatible_archive_config(marker["configuration"], engine.configuration(base)):
         raise ValueError("Archive input contract differs from the engine")
     provenance = {"version": path.name, "guarantee": marker["guarantee"]}
     if provenance["guarantee"] != "full_reconciliation" and not (

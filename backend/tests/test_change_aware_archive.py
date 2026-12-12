@@ -353,8 +353,15 @@ def test_preview_engine_equivalence_and_publication_barrier(tmp_path, catalog):
     for mode in ("full", "change-aware"):
         root = tmp_path / mode
         update(root, mode)
-        provider = archive.engine_provider(root, "current", BASE, END, allow_change_aware_preview=True)
-        result = engine.reconcile(root, provider, base=BASE, until=END, scratch_mib=16, disk_mib=64)
+        results.append(root)
+    assert_calculation_parity(tmp_path, results, END)
+
+
+def assert_calculation_parity(tmp_path, roots, cutoff):
+    results = []
+    for root in roots:
+        provider = archive.engine_provider(root, "current", BASE, cutoff, allow_change_aware_preview=True)
+        result = engine.reconcile(root, provider, base=BASE, until=cutoff, scratch_mib=16, disk_mib=64)
         results.append(root / "versions" / result["version"])
     for artifact in engine.ARTIFACTS:
         frames = [pd.read_parquet(path / artifact) for path in results]
@@ -403,6 +410,11 @@ def test_change_aware_checkpoint_survives_failed_activation_and_revalidates(tmp_
     work = tmp_path / "archive" / ".work"
     assert (work / "ingestion-verified.sqlite").samefile(work / "ingestion-before.sqlite")
     assert not (work / "ingestion-after.sqlite").exists()
+    plan_path = work / "plan.json"
+    legacy = read_json(plan_path)
+    for name, digests in archive.LEGACY_ARCHIVE_INPUTS.items():
+        legacy["configuration"]["input_contract"][name] = sorted(digests)[0]
+    engine.checkpoint(plan_path, legacy)
     count = len(calls)
     assert update(tmp_path)["rows_transferred"] == 0
     assert len(calls) == count

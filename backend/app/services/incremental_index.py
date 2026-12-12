@@ -473,7 +473,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
     endpoint = (database.DATABASE_HOST, database.DATABASE_PORT, database.DATABASE_NAME, database.DATABASE_USER)
     endpoint_hash = sha256(json.dumps(endpoint).encode()).hexdigest()
 
-    def prepare(stage, disk, pending, previous, previous_hashes):
+    def prepare(stage, disk, pending, previous, previous_hashes, *, reconcile_days=None):
         from sqlalchemy import text
         from . import postgres_index as pg
 
@@ -501,6 +501,16 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
                     log("extraction_month_start", **disk.context, **disk())
                     part = pending / "partition-work"
                     part.mkdir()
+                    reused_days = set()
+                    chunk_start = period.start_time.date()
+
+                    def finish_chunk(end):
+                        nonlocal chunk_start
+                        disk()
+                        reused_days.update(reconcile_days(part, chunk_start, end))
+                        chunk_start = end
+                        disk()
+
                     store = closing(pg.metadata_store(metadata)) if cache_needed else nullcontext()
                     rows = classified = batches_written = 0
                     with store as cache:
@@ -508,9 +518,11 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
                             cap = disk.scratch(scratch_mib)
                             page = cache.execute("PRAGMA page_size").fetchone()[0]
                             cache.execute(f"PRAGMA max_page_count = {cap * MIB // page}")
+                        options = {"since": since} if since is not None else {}
+                        if reconcile_days is not None:
+                            options["on_chunk_end"] = finish_chunk
                         with closing(pg.extract_month(db, period, [source], until, lru,
-                                                      batch_rows, 16384, cache,
-                                                      **({"since": since} if since is not None else {}))) as batches:
+                                                      batch_rows, 16384, cache, **options)) as batches:
                             for frame in batches:
                                 if frame.empty:
                                     continue
@@ -533,7 +545,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
                         shutil.rmtree(part)
                         log("extraction_month_revalidated", **disk.context)
                     else:
-                        reused_days = reuse_published_blocks(part, block_hashes, previous, previous_hashes, batch_rows)
+                        reused_days.update(reuse_published_blocks(part, block_hashes, previous, previous_hashes, batch_rows))
                         compact_days(part, batch_rows, disk, reused_days)
                         checkpoint(part / "partition.json", {"counts": details, "fingerprints": block_hashes,
                                                               "files": inventory(part)})

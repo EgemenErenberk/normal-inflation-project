@@ -111,7 +111,8 @@ def extract_foreign_chunk(db, schema, params, product_cache, batch_rows, cache_e
             yield enrich_prices(db, schema, prices, params["code"], product_cache, cache_entries, metadata_db)
 
 
-def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, cache_entries=16384, metadata_db=None, *, since=None):
+def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, cache_entries=16384,
+                  metadata_db=None, *, since=None, on_chunk_end=None):
     for code in divisions:
         schema = CATEGORY_SCHEMA_MAP[code]
         start = max(period.start_time.date(), since) if since is not None else period.start_time.date()
@@ -134,6 +135,8 @@ def extract_month(db, period, divisions, until, product_cache, batch_rows=8192, 
                       AND r.price > 0 AND r.price::text NOT IN ('NaN', 'Infinity')
                       AND p.product_name IS NOT NULL
                 """, params, batch_rows)
+            if on_chunk_end is not None:
+                on_chunk_end(chunk_end)
             start = chunk_end
 
 
