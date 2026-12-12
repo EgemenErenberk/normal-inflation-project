@@ -126,6 +126,31 @@ def configuration(base):
             "input_contract": {path.name: sha256(path.read_bytes()).hexdigest() for path in inputs}}
 
 
+# Exact Phase 4.8 source digests (LF and CRLF). The codec change does not
+# affect logical observations or make existing Parquet checkpoints unreadable.
+PRE_COMPRESSION_INPUTS = {
+    "incremental_index.py": {
+        "53f72b43a65fdd93c8729d770968ea69efcebff3272ba0218dbfd7815c1bbc35",
+        "96adb4306e8467020778c6d3ae5b97fc8399b5eb2428d29a3334dc3fef8d0b4a",
+    },
+    "postgres_index.py": {
+        "faf3c4ad7e88abd70a8790876125a0740643928b525e5a48acde5775c8604040",
+        "4ede93a049b36b2d7a8f4faf1d53b2219f903be3590d8dbbb24caa558a5f47cf",
+    },
+}
+
+
+def compatible_compression_config(saved, current):
+    if saved == current:
+        return True
+    contract = saved.get("input_contract", {})
+    if not all(contract.get(name) in digests for name, digests in PRE_COMPRESSION_INPUTS.items()):
+        return False
+    return saved | {"input_contract": contract | {
+        name: current["input_contract"][name] for name in PRE_COMPRESSION_INPUTS
+    }} == current
+
+
 def durable_tree(root):
     for directory, _, files in os.walk(root, topdown=False):
         for name in files:
@@ -215,8 +240,11 @@ def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_m
         elif not plan.exists():
             if any(pending.iterdir()):
                 raise ValueError("Unrecognized pending files preserved; move them aside or explicitly use --restart")
-        elif read_json(plan) != identity:
-            raise ValueError("Pending checkpoint has a different window, provider or methodology; resume it or explicitly use --restart")
+        else:
+            saved = read_json(plan)
+            if (not compatible_compression_config(saved.get("configuration", {}), config)
+                    or (saved | {"configuration": config}) != identity):
+                raise ValueError("Pending checkpoint has a different window, provider or methodology; resume it or explicitly use --restart")
     pending.mkdir(exist_ok=True)
     if not plan.exists():
         checkpoint(plan, identity)
@@ -279,7 +307,7 @@ def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_m
     if old and set(old["coverage"]["sources"]) != set(sources):
         raise ValueError("Use a separate state directory for a different source scope")
     previous_hashes = old.get("fingerprints", {})
-    compatible = old.get("configuration") == config
+    compatible = compatible_compression_config(old.get("configuration", {}), config)
     changed = {key for key in hashes.keys() | previous_hashes.keys() if hashes.get(key) != previous_hashes.get(key)}
     blocks = files_for(stage)
     codes = sorted({key[2] for key in blocks})
@@ -403,7 +431,18 @@ def calculation_metrics(info, directory, division, batch_rows):
             "periods": sorted(periods), "scratch_bytes": info["scratch_peak_bytes"]}
 
 
-def compact_days(stage, batch_rows, disk, unchanged_days):
+def already_batched(files, batch_rows):
+    """Compacting full batches would recompress the same row groups."""
+    for index, path in enumerate(files):
+        with closing(pq.ParquetFile(path)) as parquet:
+            metadata = parquet.metadata
+            if (metadata.num_row_groups != 1 or metadata.num_rows > batch_rows
+                    or (index < len(files) - 1 and metadata.num_rows != batch_rows)):
+                return False
+    return True
+
+
+def compact_days(stage, batch_rows, disk, unchanged_days, *, compression_level=None):
     """Replace one day's fragments at a time, keeping the engine's row order."""
     for day in sorted(stage.glob("source-*/*/*")):
         files = sorted(day.glob("*.parquet"))
@@ -415,11 +454,13 @@ def compact_days(stage, batch_rows, disk, unchanged_days):
         if (details["allocated_bytes"] + estimate > details["budget_bytes"]
                 or details["filesystem_free_bytes"] - estimate < details["minimum_free_bytes"]):
             continue
+        if compression_level is not None and already_batched(files, batch_rows):
+            continue
         schema = pq.read_schema(files[0])
         if any(not schema.equals(pq.read_schema(file)) for file in files[1:]):
             continue
         output = day / "compact.tmp"
-        with pq.ParquetWriter(output, schema, compression="zstd") as writer:
+        with pq.ParquetWriter(output, schema, compression="zstd", compression_level=compression_level) as writer:
             combined = []
             count = 0
             for file in files:
@@ -473,7 +514,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
     endpoint = (database.DATABASE_HOST, database.DATABASE_PORT, database.DATABASE_NAME, database.DATABASE_USER)
     endpoint_hash = sha256(json.dumps(endpoint).encode()).hexdigest()
 
-    def prepare(stage, disk, pending, previous, previous_hashes, *, reconcile_days=None):
+    def prepare(stage, disk, pending, previous, previous_hashes, *, reconcile_days=None, compression_level=None):
         from sqlalchemy import text
         from . import postgres_index as pg
 
@@ -528,7 +569,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
                                     continue
                                 rows += len(frame)
                                 count, _ = pg.stage_batch(frame, part / f"source-{source}", batches_written, codes,
-                                                          compression="zstd")
+                                                          compression="zstd", compression_level=compression_level)
                                 classified += count
                                 batches_written += 1
                                 disk.context.update(observations=rows, classified_observations=classified)
@@ -546,7 +587,7 @@ def postgres_snapshot(base, until, sources, timeout, batch_rows, scratch_mib, *,
                         log("extraction_month_revalidated", **disk.context)
                     else:
                         reused_days.update(reuse_published_blocks(part, block_hashes, previous, previous_hashes, batch_rows))
-                        compact_days(part, batch_rows, disk, reused_days)
+                        compact_days(part, batch_rows, disk, reused_days, compression_level=compression_level)
                         checkpoint(part / "partition.json", {"counts": details, "fingerprints": block_hashes,
                                                               "files": inventory(part)})
                         durable_tree(part)

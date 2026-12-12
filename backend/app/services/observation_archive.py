@@ -22,6 +22,7 @@ FORMAT = 1
 SUPPORTED = offline_index.ALL_CODES
 SUCCESS = {"ok", "no_classified_prices"}
 CHANGE_AWARE = "metadata_change_aware_preview"
+ARCHIVE_COMPRESSION_LEVEL = 6
 # Phase 4.6 used the metadata module's file digest as its input contract.
 # Only the run-planning policy changed. Both line endings represent the same v2 catalog.
 PRIOR_METADATA_CONTRACTS = {
@@ -47,7 +48,7 @@ LEGACY_ARCHIVE_INPUTS = {
 
 
 def compatible_archive_config(saved, current):
-    if saved == current:
+    if engine.compatible_compression_config(saved, current):
         return True
     contract = saved.get("input_contract", {})
     if not all(contract.get(name) in digests for name, digests in LEGACY_ARCHIVE_INPUTS.items()):
@@ -386,7 +387,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
             reusable = previous if prior is not None and mode == "full" else None
             known = (prior.get("monthly_fingerprints") or
                      engine.fingerprints(engine.files_for(previous / "inputs"), batch_rows)) if reusable else {}
-            report, transferred, monthly = fetch(fresh, disk, work, reusable, known)
+            options = {"compression_level": ARCHIVE_COMPRESSION_LEVEL} if getattr(fetch, "partitioned", False) else {}
+            report, transferred, monthly = fetch(fresh, disk, work, reusable, known, **options)
         except Exception as error:
             log("archive_source_extraction_failed", error_type=type(error).__name__, **disk.context)
             raise
@@ -546,7 +548,8 @@ def fetch_scopes(fresh, work, scopes, window, timeout, batch_rows, scratch_mib, 
             fetch = engine.postgres_snapshot(window["base"], date.fromisoformat(window["until"]), codes, timeout,
                                              batch_rows, scratch_mib, since=date.fromisoformat(day))
             if getattr(fetch, "partitioned", False):
-                statuses, rows, _ = fetch(fresh, disk, pending, None, {}, reconcile_days=reconcile_days)
+                statuses, rows, _ = fetch(fresh, disk, pending, None, {}, reconcile_days=reconcile_days,
+                                          compression_level=ARCHIVE_COMPRESSION_LEVEL)
             else:
                 statuses, rows, _ = fetch(fresh, disk, pending, None, {})
             if statuses.keys() != codes or any(value["status"] not in SUCCESS for value in statuses.values()):

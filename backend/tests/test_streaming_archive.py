@@ -1,13 +1,63 @@
 from datetime import date
 
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
 from backend.app.services import incremental_index as engine
 from backend.app.services import observation_archive as archive
-from backend.app.services.index_checkpoints import inventory
+from backend.app.services import postgres_index as pg
+from backend.app.services.index_checkpoints import DiskBudget, MIB, inventory
 from scripts.profile_streaming_replay import benchmark
 from test_change_aware_archive import assert_calculation_parity
+
+
+def test_level_six_preserves_order_and_only_compacts_fragmented_days(tmp_path, monkeypatch):
+    day = date(2026, 11, 12)
+    row = dict(date=day, category="08", price=5., product_name="Item", source_id="store",
+               store="store", sub_category_number="0812002", in_index=True)
+    paths = {}
+    for label, level in (("default", None), ("level6", archive.ARCHIVE_COMPRESSION_LEVEL)):
+        stage = tmp_path / label
+        pg.stage_batch(pd.DataFrame([row, row]), stage / "source-08", 0, {"0812002"},
+                       compression="zstd", compression_level=level)
+        pg.stage_batch(pd.DataFrame([dict(row, price=3.5)]), stage / "source-08", 1, {"0812002"},
+                       compression="zstd", compression_level=level)
+        pg.stage_batch(pd.DataFrame([dict(row, date=day.replace(day=13))]), stage / "source-08", 2, {"0812002"},
+                       compression="zstd", compression_level=level)
+        paths[label] = stage
+
+    stage = paths["level6"]
+    singleton = next(stage.glob("source-08/08/2026-11-13/*.parquet"))
+    singleton_before = singleton.stat()
+    before = engine.fingerprints(archive.daily_parts(paths["default"]), 2)
+    actual_writer = pq.ParquetWriter
+    levels = []
+
+    def writer(*args, **kwargs):
+        levels.append(kwargs["compression_level"])
+        return actual_writer(*args, **kwargs)
+
+    monkeypatch.setattr(engine.pq, "ParquetWriter", writer)
+    disk = DiskBudget(tmp_path, 32 * MIB, 0)
+    engine.compact_days(stage, 2, disk, set(), compression_level=archive.ARCHIVE_COMPRESSION_LEVEL)
+    assert levels == []
+    assert engine.fingerprints(archive.daily_parts(stage), 2) == before
+    engine.compact_days(stage, 4, disk, set(), compression_level=archive.ARCHIVE_COMPRESSION_LEVEL)
+    assert levels == [6]
+    assert singleton.stat().st_ino == singleton_before.st_ino
+    assert engine.fingerprints(archive.daily_parts(stage), 2) == before
+
+
+def test_previous_compression_contract_is_compatible_without_relaxing_other_inputs():
+    current = engine.configuration("2026-11")
+    prior = current | {"input_contract": current["input_contract"] | {
+        name: sorted(digests)[0] for name, digests in engine.PRE_COMPRESSION_INPUTS.items()
+    }}
+    assert archive.compatible_archive_config(prior, current)
+    assert engine.compatible_compression_config(prior, current)
+    prior["input_contract"]["product_index.py"] = "changed"
+    assert not archive.compatible_archive_config(prior, current)
 
 
 def test_chunk_reuse_before_interruption_and_full_reconciliation(tmp_path):
