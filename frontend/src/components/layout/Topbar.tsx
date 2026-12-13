@@ -43,7 +43,7 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           <h1 className="truncate text-base font-semibold text-navy sm:text-lg">{current?.label ?? 'Sayfa bulunamadı'}</h1>
           <p className="hidden items-center gap-1.5 text-xs text-muted sm:flex">
             <CalendarClock className="size-3.5" aria-hidden="true" />
-            {meta ? <>Son güncelleme: {formatDateTime(meta.lastUpdated)}</> : 'Güncelleme bilgisi yükleniyor…'}
+            {meta ? <>Son veri alımı · {formatDateTime(meta.lastUpdated)}</> : 'Veri alımı zamanı bilinmiyor.'}
           </p>
         </div>
 

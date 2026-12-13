@@ -273,11 +273,12 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
 }
 
 export function CategoryInflationPage({ code, month }: { code?: string; month?: string }) {
-  const { range, metaError, retryMeta } = useDateRange()
+  const { range, metaError, retryMeta, previewUnavailable } = useDateRange()
   return <div className="flex flex-col gap-5">
     <PageIntro title="Kategori Analizi" description="13 COICOP grubunda aylık fiyat değişimi, harcama ağırlığı ve karşılaştırılabilir veri kapsamı." />
     {code && <Link to="/kategoriler" className="text-sm text-accent">Tüm ana gruplara dön</Link>}
     {metaError ? <Card><ErrorState error={metaError} onRetry={retryMeta} /></Card>
+      : previewUnavailable ? <Card className="p-5">Henüz doğrulanmış öncü kategori çıktısı yok.</Card>
       : range ? <CategoryWindow key={`${code}:${range.start}:${range.end}:${month}`} code={code} range={range} initialMonth={month} />
       : <Skeleton className="h-72" />}
   </div>

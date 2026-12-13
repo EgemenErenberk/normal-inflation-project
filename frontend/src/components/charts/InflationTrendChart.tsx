@@ -15,9 +15,10 @@ interface InflationTrendChartProps {
   data: InflationPoint[]
   metric: TrendMetric
   height?: number
+  comparisonStatus?: Record<string, string>
 }
 
-export function InflationTrendChart({ data, metric, height = 340 }: InflationTrendChartProps) {
+export function InflationTrendChart({ data, metric, height = 340, comparisonStatus }: InflationTrendChartProps) {
   const isPercent = metric !== 'index'
   const formatValue = (v: number) => (isPercent ? formatPercent(v) : formatNumber(v, 1))
   const values = data.flatMap((point) => point[metric] === null ? [] : [point[metric]])
@@ -63,7 +64,10 @@ export function InflationTrendChart({ data, metric, height = 340 }: InflationTre
                 <ChartTooltip
                   active={active}
                   title={formatPeriod(point.period, 'long')}
-                  rows={[
+                  footer={comparisonStatus?.[point.period]}
+                  rows={comparisonStatus ? [
+                    { label: 'Öncü aylık', value: formatPercent(point.monthly), color: CHART_COLORS.navy },
+                  ] : [
                     { label: 'Aylık', value: formatPercent(point.monthly), color: metric === 'monthly' ? CHART_COLORS.navy : CHART_COLORS.muted },
                     { label: 'Yıllık', value: formatPercent(point.annual), color: metric === 'annual' ? CHART_COLORS.navy : CHART_COLORS.muted },
                     { label: 'Endeks', value: formatNumber(point.index, 2), color: metric === 'index' ? CHART_COLORS.navy : CHART_COLORS.muted },

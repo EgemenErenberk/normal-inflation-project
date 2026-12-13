@@ -26,6 +26,10 @@ def as_month(value):
 
 def read_engine(path, audit=None):
     metadata, info = engine_metadata(path)
+    return observation_context(metadata, info, audit)
+
+
+def observation_context(metadata, info, audit=None):
     sources = metadata["source_groups"]
     audit_failures = set()
     if audit is not None:

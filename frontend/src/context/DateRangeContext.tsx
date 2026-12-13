@@ -1,8 +1,11 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
+import { useLocation } from 'react-router-dom'
 import { api } from '@/services'
 import { addMonths } from '@/lib/utils'
 import type { DateRange, DateRangePreset, PlatformMeta } from '@/types'
+import { isPreliminaryPage } from '@/config/env'
+import { getPreliminaryMeta } from '@/services/preliminaryInflation'
 
 export const DATE_RANGE_PRESETS: { value: DateRangePreset; label: string; months: number | null }[] = [
   { value: '6M', label: '6A', months: 6 },
@@ -26,6 +29,7 @@ interface DateRangeContextValue {
   range: DateRange | null
   meta: PlatformMeta | undefined
   metaError: unknown
+  previewUnavailable: boolean
   retryMeta: () => void
 }
 
@@ -44,17 +48,25 @@ export function DateRangeProvider({ children }: { children: ReactNode }) {
   const { data: meta, error: metaError, mutate } = useSWR('meta', () => api.getMeta(), {
     shouldRetryOnError: false,
   })
+  const previewPage = isPreliminaryPage(useLocation().pathname)
+  const preview = useSWR(previewPage ? 'preview-meta' : null, getPreliminaryMeta)
+  const previewInfo = preview.data
 
   const value = useMemo<DateRangeContextValue>(
     () => ({
       preset,
       setPreset,
-      range: meta ? resolveRange(preset, meta) : null,
+      range: previewInfo ? resolveRange(preset, {
+        isDemo: false, lastUpdated: meta?.lastUpdated ?? '',
+        firstPeriod: previewInfo.observation_start.slice(0, 7),
+        dataThrough: previewInfo.observation_cutoff.slice(0, 7),
+      }) : meta ? resolveRange(preset, meta) : null,
       meta,
-      metaError,
-      retryMeta: () => { void mutate() },
+      metaError: previewPage ? preview.error : metaError,
+      previewUnavailable: previewPage && previewInfo === null,
+      retryMeta: () => { void (previewPage ? preview.mutate() : mutate()) },
     }),
-    [preset, meta, metaError, mutate],
+    [preset, meta, metaError, mutate, previewInfo, preview.error, preview.mutate, previewPage],
   )
 
   return <DateRangeContext.Provider value={value}>{children}</DateRangeContext.Provider>

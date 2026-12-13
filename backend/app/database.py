@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     PUBLICATION_ROOT: str = ""
     BASKET_INDEX_PATH: str = ""
     PRELIMINARY_BASKET_PATH: str = ""
+    PRELIMINARY_EXPORT_PATH: str = ""
     CATEGORY_INDEX_PATH: str = ""
 
     model_config = SettingsConfigDict(

@@ -41,6 +41,13 @@ def metadata(path):
     archive = scope.get("archive")
     if archive and archive.get("guarantee") != "full_reconciliation":
         raise ValueError("Provisional observation archives are ineligible for publication")
+    return committed_observations(path, state)
+
+
+def committed_observations(path, state):
+    """Decode observation dates from an already provenance-checked engine version."""
+    window, scope = state["window"], state["coverage"]
+    archive = scope.get("archive")
     base = window["base"]
     first, last = map(date.fromisoformat, (window["from"], window["until"]))
     reference = pd.Period(base, freq="M")

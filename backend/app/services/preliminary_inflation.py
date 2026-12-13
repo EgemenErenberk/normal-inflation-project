@@ -1,6 +1,6 @@
 """Read published-to-demo matched-basket artifacts independently of full CPI."""
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -37,13 +37,18 @@ class PreliminaryComparison(BaseModel):
     source_failures: dict[str, str] = Field(default_factory=dict)
     missing_groups: list[MissingGroup] = Field(default_factory=list)
     source_audit: SourceAudit | None = None
+    previous_period_coverage: FiniteFloat | None = None
+    annual_pct: FiniteFloat | None = None
+    calculated_at: datetime | None = None
+    observation_cutoff: date | None = None
+    exclusion_reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class ComparisonArtifact(PreliminaryComparison):
     common_weight_pct: FiniteFloat
     basket_weight_pct: FiniteFloat
 
-    def comparison(self) -> PreliminaryComparison:
+    def comparison(self, *, retain_partial_counts=False) -> PreliminaryComparison:
         current = pd.Period(self.current, freq="M")
         if str(current - 1) != self.previous or not 0 <= self.common_weight_pct <= self.basket_weight_pct or not self.basket_weight_pct:
             raise ValueError("Invalid comparison periods or weights")
@@ -55,7 +60,7 @@ class ComparisonArtifact(PreliminaryComparison):
         result.update(
             status="partial_window" if partial else "provisional" if valid else "no_comparable_items",
             monthly_pct=self.monthly_pct if valid else None,
-            tracked_product_series=self.tracked_product_series if valid and not partial else None,
+            tracked_product_series=self.tracked_product_series if valid and (not partial or retain_partial_counts) else None,
             common_coverage_pct=100 * self.common_weight_pct / self.basket_weight_pct,
         )
         return PreliminaryComparison.model_validate(result)

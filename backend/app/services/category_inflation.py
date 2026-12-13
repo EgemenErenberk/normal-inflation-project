@@ -87,13 +87,17 @@ def read_artifact(path: Path, revision: int):
 def category_rows(path, references, start, end, month, detail=False):
     file = Path(path) if path else None
     data = read_artifact(file, file.stat().st_mtime_ns) if file and file.is_file() else {}
+    yield from rows_from_data(data, references, start, end, month, detail)
+
+
+def rows_from_data(data, references, start, end, month, detail=False, *, latest_first=False):
     calendar = pd.period_range(start, end, freq="M")
     if month is None:
         measured = [row for category in data.values() for row in category["historical_series"]
                     if row["monthly_inflation"] is not None]
         available = {str(p) for p in calendar}
         _, month = max(
-            ((row.get("calendar_window", False), row["current_period"]) for row in measured
+            ((False if latest_first else row.get("calendar_window", False), row["current_period"]) for row in measured
              if row["current_period"] in available),
             default=(False, str(calendar[-1])),
         )

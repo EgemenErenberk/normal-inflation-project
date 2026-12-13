@@ -12,8 +12,8 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 export default function App() {
   return (
     <SWRConfig value={{ revalidateOnFocus: false, dedupingInterval: 60_000 }}>
-      <DateRangeProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+        <DateRangeProvider>
           <Routes>
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
@@ -25,8 +25,8 @@ export default function App() {
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
-        </BrowserRouter>
-      </DateRangeProvider>
+        </DateRangeProvider>
+      </BrowserRouter>
     </SWRConfig>
   )
 }

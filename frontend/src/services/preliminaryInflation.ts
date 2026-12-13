@@ -1,5 +1,6 @@
 import type { DateRange } from '@/types'
 import { apiGet } from './apiClient'
+import { env } from '@/config/env'
 
 export interface PreliminaryComparison {
   previous: string
@@ -12,6 +13,9 @@ export interface PreliminaryComparison {
   tracked_product_series: number | null
   excluded_items: number | null
   observed_through: string | null
+  observation_cutoff?: string | null
+  calculated_at?: string | null
+  exclusion_reasons?: Record<string, number>
   engine_month_complete: boolean | null
   source_failures: Record<string, string>
   missing_groups: { code: string; missing_weight_pct: number }[]
@@ -24,4 +28,12 @@ export interface PreliminaryComparison {
 }
 
 export const getPreliminaryInflation = (range: DateRange) =>
-  apiGet<PreliminaryComparison[]>('/inflation/preliminary', { start: range.start, end: range.end })
+  apiGet<PreliminaryComparison[]>(env.preliminaryDashboard ? '/preview/comparisons' : '/inflation/preliminary',
+    { start: range.start, end: range.end })
+
+export const getPreliminaryMeta = () => apiGet<{
+  reference_period: string
+  observation_start: string
+  observation_cutoff: string
+  calculated_at: string
+} | null>('/preview/meta')

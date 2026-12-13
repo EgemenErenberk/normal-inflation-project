@@ -19,7 +19,7 @@ from ..schemas import (
     ProductPriceOut,
     RetailerOut,
 )
-from ..services import category_inflation, market_data, preliminary_inflation
+from ..services import category_inflation, market_data, preliminary_export, preliminary_inflation
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -66,6 +66,49 @@ def category_time_window(start: str, end: str, month: str | None):
     if first > last or (selected and not first <= selected <= last):
         raise HTTPException(422, "Geçersiz kategori tarih aralığı")
     return first, last, selected.strftime("%Y-%m") if selected else None
+
+
+def dashboard_export():
+    try:
+        return preliminary_export.read_export(settings.PRELIMINARY_EXPORT_PATH)
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Öncü pano çıktısı okunamadı.") from error
+
+
+@router.get("/preview/meta", response_model=preliminary_export.ExportInfo | None, tags=["preview"])
+def read_preview_meta():
+    result = dashboard_export()
+    return preliminary_export.ExportInfo.model_validate(result, from_attributes=True) if result else None
+
+
+@router.get("/preview/comparisons", response_model=list[preliminary_inflation.PreliminaryComparison], tags=["preview"])
+def read_preview_comparisons(start: str, end: str):
+    first, last, _ = category_time_window(start, end, None)
+    result = dashboard_export()
+    known = {row.current: row for row in result.comparisons} if result else {}
+    return [known.get(str(month)) or preliminary_inflation.PreliminaryComparison(
+        previous=str(month - 1), current=str(month), status="unavailable",
+    ) for month in pd.period_range(first, last, freq="M")]
+
+
+def preview_categories(references, start, end, month, detail=False):
+    window = category_time_window(start, end, month)
+    result = dashboard_export()
+    data = {code: history.model_dump() for code, history in result.categories.items()} if result else {}
+    return category_inflation.rows_from_data(data, references, *window, detail=detail, latest_first=True)
+
+
+@router.get("/preview/categories", response_model=list[category_inflation.CategorySummary], tags=["preview"])
+def read_preview_categories(start: str, end: str, month: str | None = None):
+    return list(preview_categories(read_category_reference(), start, end, month))
+
+
+@router.get("/preview/categories/{code}", response_model=category_inflation.CategoryDetail, tags=["preview"])
+def read_preview_category(code: str, start: str, end: str, month: str | None = None):
+    references = [ref for ref in read_category_reference() if ref["code"] == code]
+    if not references:
+        raise HTTPException(404, "Kategori bulunamadı.")
+    return next(preview_categories(references, start, end, month, detail=True))
 
 
 @router.get("/inflation/categories", response_model=list[category_inflation.CategorySummary], tags=["inflation"])

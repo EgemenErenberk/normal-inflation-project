@@ -1,5 +1,6 @@
 import type { DateRange } from '@/types'
 import { apiGet } from './apiClient'
+import { env } from '@/config/env'
 
 export interface CategoryPeriod {
   previous_period: string
@@ -51,10 +52,11 @@ export interface CategoryDetail extends CategorySummary {
 }
 
 const params = ({ start, end }: DateRange, month?: string) => ({ start, end, month })
+const categoryPath = () => env.preliminaryDashboard ? '/preview/categories' : '/inflation/categories'
 
 export const getCategorySummaries = (range: DateRange, month?: string) =>
-  apiGet<CategorySummary[]>('/inflation/categories', params(range, month))
+  apiGet<CategorySummary[]>(categoryPath(), params(range, month))
 
 export const getCategoryDetail = (code: string, range: DateRange, month?: string) =>
-  apiGet<CategoryDetail>('/inflation/categories/' + code, params(range, month))
+  apiGet<CategoryDetail>(categoryPath() + '/' + code, params(range, month))
 

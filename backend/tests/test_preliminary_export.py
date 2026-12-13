@@ -1,0 +1,89 @@
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.database import settings
+from backend.app.engine.publication_metadata import GROUPS, metadata
+from backend.app.main import app
+from backend.app.services import incremental_index as engine, observation_archive as archive, preliminary_export
+from test_change_aware_archive import catalog, update
+
+
+@pytest.fixture()
+def committed(tmp_path, catalog):
+    _, prices, *_ = catalog
+    templates = {row["source_id"]: row for row in prices}
+    prices[:] = [dict(row, date=date(2026, month, day), price=row["price"] * (1.01 ** (month - 10)))
+                 for row in templates.values() for month in (10, 11, 12)
+                 for day in [*range(1, 10), 30 if month != 12 else 11]]
+    cutoff = date(2026, 12, 11)
+    root = tmp_path / "state"
+    archived = update(root, until=cutoff, sources=GROUPS)
+    provider = archive.engine_provider(root, "current", "2026-11", cutoff, allow_change_aware_preview=True)
+    calculated = engine.reconcile(root, provider, base="2026-11", until=cutoff, scratch_mib=16, disk_mib=64)
+    return root, calculated["version"], archived["version"], tmp_path / "preview" / "dashboard.json"
+
+
+def test_committed_export_api_and_last_good(committed, monkeypatch):
+    root, version, archived, output = committed
+    with pytest.raises(ValueError, match="ineligible"):
+        metadata(root / "versions" / version)
+    payload = preliminary_export.export(root, version, output, batch_rows=3, scratch_mib=16, min_free_mib=0)
+    assert payload.archive_version == archived and payload.engine_version == version
+    nov, dec = payload.comparisons
+    assert (nov.previous, nov.current, nov.status) == ("2026-10", "2026-11", "provisional")
+    assert (dec.previous, dec.current, dec.status) == ("2026-11", "2026-12", "partial_window")
+    assert nov.monthly_pct == pytest.approx(1) and dec.monthly_pct == pytest.approx(1)
+    assert dec.observed_through == date(2026, 12, 11)
+    assert dec.tracked_product_series > 0 and sum(dec.exclusion_reasons.values()) == dec.excluded_items
+    assert dec.annual_pct is None and dec.previous_period_coverage is None
+    assert set(payload.categories) == GROUPS
+    assert all(row.price_index is None and row.annual_inflation is None
+               for group in payload.categories.values() for row in group.historical_series)
+    monkeypatch.setattr(settings, "PRELIMINARY_EXPORT_PATH", str(output))
+    client = TestClient(app)
+    assert client.get("/api/v1/preview/meta").json()["archive_version"] == archived
+    params = {"start": "2026-10", "end": "2026-12"}
+    rows = client.get("/api/v1/preview/comparisons", params=params).json()
+    assert rows[0]["monthly_pct"] is None and rows[-1]["tracked_product_series"] == dec.tracked_product_series
+    assert len(client.get("/api/v1/preview/categories", params=params).json()) == 13
+    detail = client.get("/api/v1/preview/categories/01", params=params).json()
+    assert detail["current"]["current_period"] == "2026-12" and detail["current"]["items"]
+
+    original = output.read_bytes()
+    with monkeypatch.context() as invalid:
+        def fail(*args):
+            raise ValueError("Independent matching check failed")
+
+        invalid.setattr(preliminary_export.ProductStore, "validate_links", fail)
+        with pytest.raises(ValueError, match="Independent"):
+            preliminary_export.export(root, version, output, scratch_mib=16, min_free_mib=0)
+    with monkeypatch.context() as interrupted:
+        def stop(*args):
+            raise OSError("activation interrupted")
+
+        interrupted.setattr(preliminary_export.os, "replace", stop)
+        with pytest.raises(OSError, match="interrupted"):
+            preliminary_export.export(root, version, output, scratch_mib=16, min_free_mib=0)
+    assert output.read_bytes() == original and not list(output.parent.glob(".preliminary-*"))
+
+    path = root / "versions" / version / "state.json"
+    manifest = preliminary_export.read_json(path)
+    manifest["coverage"]["archive"]["version"] = "0" * 32
+    engine.checkpoint(path, manifest)
+    with pytest.raises(FileNotFoundError):
+        preliminary_export.export(root, version, output, scratch_mib=16, min_free_mib=0)
+    assert output.read_bytes() == original
+
+
+def test_missing_and_malformed_export(tmp_path: Path, monkeypatch):
+    output = tmp_path / "missing.json"
+    monkeypatch.setattr(settings, "PRELIMINARY_EXPORT_PATH", str(output))
+    client = TestClient(app)
+    assert client.get("/api/v1/preview/meta").json() is None
+    path = "/api/v1/preview/comparisons?start=2026-10&end=2026-11"
+    assert client.get(path).json()[-1]["status"] == "unavailable"
+    output.write_text("invalid", encoding="utf-8")
+    assert client.get(path).status_code == 503
