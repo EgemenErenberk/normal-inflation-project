@@ -14,3 +14,21 @@ export function previewStatus(status: PreliminaryComparison['status']) {
   if (status === 'provisional') return 'Tamamlanan ay · geçici sonuç'
   return 'Karşılaştırılabilir sonuç yok'
 }
+
+export function headlineLevelLabel(status: string) {
+  return status === 'accepted_closed' ? 'Kabul edilen kapanış seviyesi'
+    : status === 'provisional' ? 'Geçici seviye · sonraki aya baz oluşturmaz' : 'Seviye kullanılamıyor'
+}
+
+export function headlineLevelReason(reason: string | null) {
+  switch (reason) {
+    case 'policy_not_approved': return 'Araştırma endeksinin zincir yöntemi henüz onaylanmadı.'
+    case 'missing_link_evidence': return 'Karşılaştırmanın sepet ve yöntem kanıtı eksik.'
+    case 'missing_previous_level': return 'Bir önceki uygun kapanış seviyesi bulunmuyor.'
+    case 'insufficient_coverage':
+    case 'insufficient_basket_overlap': return 'Sepet kapsamı veya ortak kalem ağırlığı onaylı eşiğe ulaşmadı.'
+    case 'closed_revision_requires_review': return 'Kapanan ay revizyonu yeniden inceleme gerektiriyor.'
+    case 'policy_incompatible': return 'Ağırlık veya hesaplama yöntemi onaylı zincirle uyumlu değil.'
+    default: return 'Bu ay için doğrulanabilir endeks seviyesi yok.'
+  }
+}

@@ -42,12 +42,14 @@ class Provenance(BaseModel):
     weight_year: int | None = None
     headline_method: str | None = None
     category_method: str = CATEGORY_METHOD
+    export_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class IndexReview(BaseModel):
     export_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     reviewer: Identifier
     basis_evidence: Identifier
+    chain_bases: dict[str, Month] = Field(default_factory=dict)
 
 
 class Revision(BaseModel):
@@ -56,6 +58,7 @@ class Revision(BaseModel):
     digest: str
     provenance: Provenance
     index_review: IndexReview | None = None
+    headline_closed: bool | None = None
 
 
 class MonthRecord(BaseModel):
@@ -68,10 +71,14 @@ class MonthRecord(BaseModel):
     def index_matches_provenance(self, key, index):
         provenance = self.revision.provenance
         method = provenance.headline_method if key == "headline" else provenance.category_method
-        return (self.revision.index_review is not None and index.series == key
-                and index.methodology == method and index.base_period == provenance.reference_period
+        review = self.revision.index_review
+        basis = (review.chain_bases.get(key) if review and index.chain_evidence
+                 else provenance.reference_period)
+        return (review is not None and index.series == key
+                and index.methodology == method and index.base_period == basis
                 and index.methodology_version == provenance.methodology_version
-                and index.weight_version == provenance.weight_version)
+                and index.weight_version == provenance.weight_version
+                and (not index.previous_token or index.chain_evidence is not None))
 
     @model_validator(mode="after")
     def aligned(self):
@@ -104,19 +111,22 @@ class PeriodResult(BaseModel):
     monthly_or_cumulative_pct: float | None = None
     status: Literal["complete", "provisional", "partial_window", "unavailable"] = "unavailable"
     reason: Literal["missing_months", "no_validated_index", "incompatible_index",
-                    "partial_window", "no_comparable_items"] | None = None
+                    "partial_window", "no_comparable_items", "invalid_chain"] | None = None
     missing_months: list[Month] = Field(default_factory=list)
     incomplete_window: bool = False
 
 
 def result_digest(headline, categories, indices, provenance, review):
-    payload = {"headline": headline.model_dump(mode="json"),
+    payload = {"headline": headline.model_dump(
+                   mode="json", exclude={"link_evidence"} if headline.link_evidence is None else None),
                "categories": {code: row.model_dump(mode="json") for code, row in categories.items()},
-               "indices": {code: row.model_dump(mode="json") for code, row in indices.items()},
+               "indices": {code: row.model_dump(mode="json", exclude_none=True) for code, row in indices.items()},
                "provenance": provenance.model_dump(
-                   mode="json", exclude={"weight_year"} if provenance.weight_year is None else None)}
+                   mode="json", exclude={"export_sha256"} | (
+                       {"weight_year"} if provenance.weight_year is None else set()))}
     if review is not None:
-        payload["index_review"] = review.model_dump(mode="json")
+        payload["index_review"] = review.model_dump(
+            mode="json", exclude={"chain_bases"} if not review.chain_bases else None)
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -158,7 +168,7 @@ def history_for_api(path):
         return history, "current"
 
 
-def imported_records(source: DashboardExport, index_review=None):
+def imported_records(source: DashboardExport, index_review=None, *, export_sha256=None):
     periods = {row.current for row in source.comparisons}
     if (not periods or len(periods) != len(source.comparisons) or set(source.categories) != GROUPS
             or source.calculated_at.utcoffset() is None or set(source.validated_indices) - periods):
@@ -188,11 +198,16 @@ def imported_records(source: DashboardExport, index_review=None):
             raise ValueError(f"Invalid comparison for {month}")
         inputs = dict(headline=headline, categories={code: rows[headline.current] for code, rows in categories.items()},
                       indices=source.validated_indices.get(headline.current, {}))
-        provenance = Provenance.model_validate(dict(provenance_fields, headline_method=headline.method))
+        provenance = Provenance.model_validate(dict(
+            provenance_fields, headline_method=headline.method,
+            export_sha256=export_sha256 if headline.link_evidence else None,
+        ))
         review = index_review if inputs["indices"] else None
         digest = result_digest(**inputs, provenance=provenance, review=review)
         yield MonthRecord(**inputs, revision=Revision(number=1, accepted_at=datetime.now(timezone.utc),
-                                                      digest=digest, provenance=provenance, index_review=review))
+                                                      digest=digest, provenance=provenance, index_review=review,
+                                                      headline_closed=headline.status == "provisional"
+                                                      and headline.engine_month_complete is True))
 
 
 def category_regressed(old, new):
@@ -209,7 +224,55 @@ def category_regressed(old, new):
 
 
 def index_identity(index):
-    return index.series, index.base_period, index.methodology, index.methodology_version, index.weight_version
+    return (index.series, index.base_period, index.methodology, index.methodology_version,
+            index.weight_version, bool(index.chain_evidence))
+
+
+def link_token(record, series):
+    row = record.headline if series == "headline" else record.categories[series]
+    payload = [row.model_dump(mode="json", exclude={"link_evidence"}
+                              if series == "headline" and row.link_evidence is None else None),
+               record.revision.provenance.model_dump(mode="json", exclude={"export_sha256"}),
+               record.indices[series].model_dump(mode="json")]
+    return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def closed_relative(record, series):
+    if record.headline.status != "provisional":
+        return None
+    if series == "headline":
+        rate = record.headline.monthly_pct if record.headline.engine_month_complete else None
+    else:
+        row = record.categories[series]
+        rate = row.monthly_inflation if row.window_complete else None
+    return 1 + rate / 100 if rate is not None and rate > -100 else None
+
+
+def verified_chain(records, end, series):
+    month = pd.Period(end, freq="M")
+    record = records.get(str(month))
+    last = record.indices.get(series) if record else None
+    if not last or not last.chain_evidence:
+        return False
+    base = pd.Period(last.base_period, freq="M")
+    if base > month:
+        return False
+    while month >= base:
+        if not record or (point := record.indices.get(series)) is None:
+            return False
+        if (index_identity(point) != index_identity(last) or not record.index_matches_provenance(series, point)
+                or (relative := closed_relative(record, series)) is None):
+            return False
+        if month == base:
+            return point.previous_token is None and point.level == 100
+        previous = records.get(str(month - 1))
+        prior_point = previous.indices.get(series) if previous else None
+        if (not prior_point or point.previous_token != link_token(previous, series)
+                or not math.isclose(point.level, prior_point.level * relative, rel_tol=1e-12)):
+            return False
+        month -= 1
+        record = previous
+    return False
 
 
 def import_export(source_path, history_path, *, review_path=None, initialize=False):
@@ -217,9 +280,10 @@ def import_export(source_path, history_path, *, review_path=None, initialize=Fal
     if source_path == history_path:
         raise ValueError("History must be separate from the dashboard export")
     raw = source_path.read_bytes()
+    export_sha256 = sha256(raw).hexdigest()
     source = DashboardExport.model_validate_json(raw)
     review = IndexReview.model_validate_json(review_path.read_bytes()) if review_path else None
-    if review and review.export_sha256 != sha256(raw).hexdigest():
+    if review and review.export_sha256 != export_sha256:
         raise ValueError("Index review does not attest this exact export")
     history_path.parent.mkdir(parents=True, exist_ok=True)
     with exclusive(history_path.parent):
@@ -231,7 +295,7 @@ def import_export(source_path, history_path, *, review_path=None, initialize=Fal
             history = History()
         months = history.months.copy()
         changed = 0
-        for record in imported_records(source, review):
+        for record in imported_records(source, review, export_sha256=export_sha256):
             month = record.headline.current
             previous = months.get(month)
             if previous is not None:
@@ -318,6 +382,8 @@ def period_result(history, end, months, series="headline"):
         return result.model_copy(update={"reason": "incompatible_index"})
     if result.incomplete_window:
         return result.model_copy(update={"reason": "partial_window", "status": "partial_window"})
+    if indices[-1].chain_evidence and not verified_chain(records, str(last), series):
+        return result.model_copy(update={"reason": "invalid_chain"})
     value = 100 * (indices[-1].level / indices[0].level - 1)
     if not math.isfinite(value):
         return result.model_copy(update={"reason": "incompatible_index"})

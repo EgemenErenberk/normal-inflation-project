@@ -22,6 +22,15 @@ class SourceAudit(BaseModel):
     uncertain_sources: int
 
 
+class HeadlineLinkEvidence(BaseModel):
+    contract_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    observation_start: date
+    total_weight: FiniteFloat = Field(gt=0)
+    included_weights: dict[str, FiniteFloat]
+    checked_monthly_pct: FiniteFloat
+    complete_after_days: int = Field(ge=0)
+
+
 class PreliminaryComparison(BaseModel):
     previous: Month
     current: Month
@@ -42,6 +51,7 @@ class PreliminaryComparison(BaseModel):
     calculated_at: datetime | None = None
     observation_cutoff: date | None = None
     exclusion_reasons: dict[str, int] = Field(default_factory=dict)
+    link_evidence: HeadlineLinkEvidence | None = None
 
 
 class ComparisonArtifact(PreliminaryComparison):

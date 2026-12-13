@@ -10,6 +10,7 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 import { PreliminaryCoverageDetails } from './CoverageDetails'
 import { PeriodInflation } from './PeriodInflation'
+import { HeadlineIndex } from './HeadlineIndex'
 
 export function PreliminaryDashboard() {
   const { range, previewUnavailable } = useDateRange()
@@ -70,6 +71,7 @@ function PreviewComparisons({ range }: { range: DateRange }) {
       </Card>)}
     </div>
     <PreliminaryCoverageDetails comparison={current} />
+    <HeadlineIndex month={current.current} />
     <PeriodInflation range={range} />
     <Card>
       <CardHeader title="Öncü aylık değişim karşılaştırması"

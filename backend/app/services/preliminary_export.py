@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 import pandas as pd
 from pydantic import BaseModel, Field, StringConstraints
 
-from ..engine import category_index, common_basket
+from ..engine import category_index, common_basket, publication_stats
 from ..engine.publication_metadata import GROUPS, committed_observations, read_json, version_path
 from ..engine.publication_stats import ProductStore
 from . import observation_archive
@@ -53,6 +53,8 @@ class ValidatedIndex(BaseModel):
     methodology_version: Identifier
     weight_version: Identifier
     validation_id: Identifier
+    previous_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    chain_evidence: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class CategoryHistory(BaseModel):
@@ -104,24 +106,46 @@ def committed_pair(root, engine_id):
     return engine, state, provenance
 
 
-def preview_references(window):
-    if any(date.fromisoformat(window[key]).year != 2026 for key in ("from", "until")):
-        raise ValueError("Preview export only supports observation windows inside the 2026 weight year")
-    raw = WEIGHT_PATH.read_bytes()
+def preview_references(window, *, weight_year=None, weights_path=None, closing_month=None, complete_after_days=7):
+    first, last = (pd.Timestamp(window[key]) for key in ("from", "until"))
+    year = weight_year or 2026
+    if (weight_year is None) != (weights_path is None):
+        raise ValueError("Provide both an explicit weight year and its weight file")
+    if weight_year is None and closing_month is None and (first.year != year or last.year != year):
+        raise ValueError("Preview export only supports observation windows inside the 2026 weight year without explicit weights")
+    if "base" in window and pd.Period(window["base"], freq="M").year != year:
+        raise ValueError("Reference period and weight year differ")
+    if first.year != year and not (first.year == year - 1 and first.month == 12):
+        raise ValueError("Only December input overlap is supported before the weight year")
+    if closing_month is not None:
+        closing = pd.Period(closing_month, freq="M")
+        end = closing.end_time.normalize()
+        if (str(closing) != closing_month or closing.year != year or not first <= end <= last
+                or (window.get("base") and closing < pd.Period(window["base"], freq="M"))
+                or last > end + pd.Timedelta(days=complete_after_days)):
+            raise ValueError("Unexpected closing-month scope or observation cutoff")
+    elif last.year != year:
+        raise ValueError("Requested comparisons extend past the configured weight year")
+    raw = (weights_path or WEIGHT_PATH).read_bytes()
     hierarchy, weights = inputs(weights_bytes=raw)
-    if set(weights["year"]) != {2026}:
-        raise ValueError("Preview export requires the 2026 reference weight table")
+    if set(weights["year"]) != {year}:
+        raise ValueError(f"Preview export requires the {year} reference weight table")
     return hierarchy, weights, sha256(raw).hexdigest()
 
 
-def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, check_disk):
+def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, check_disk, *,
+                 weight_year=None, weights_path=None, closing_month=None):
     source, info = committed_observations(engine, state)
     context, settings = category_index.observation_context(source, info)
     calculated = datetime.fromisoformat(info["run_at"])
     if calculated.utcoffset() is None:
         raise ValueError("Engine calculation time requires a timezone")
-    hierarchy, weights, weight_version = preview_references(state["window"])
+    hierarchy, weights, weight_version = preview_references(
+        state["window"], weight_year=weight_year, weights_path=weights_path,
+        closing_month=closing_month, complete_after_days=settings.complete_after_days,
+    )
     leaves = common_basket.leaf_weights(hierarchy, weights)
+    contract = headline_contract(state["configuration"], hierarchy)
     names = hierarchy.set_index("code").name_tr.to_dict()
     items = read_items(engine, settings.reference)
     paths = sorted((engine / "product_prices_month").glob("division=*.parquet"))
@@ -137,19 +161,31 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
     categories = {code: CategoryHistory(base_period=settings.reference, historical_series=[]) for code in sorted(GROUPS)}
     with closing(sqlite3.connect(scratch)) as db:
         store = ProductStore(db, scratch_bytes)
-        store.load(paths, first=source["from"][:7], last=source["until"][:7], batch_rows=batch_rows, disk_check=check_disk)
+        store.load(paths, first=source["from"][:7], last=closing_month or source["until"][:7],
+                   batch_rows=batch_rows, disk_check=check_disk)
         stats = store.statistics()
         months = set(stats.index.get_level_values(0))
         for current in sorted(months):
             previous = str(pd.Period(current, freq="M") - 1)
-            if current < settings.reference or previous not in months:
+            if (current < settings.reference or previous not in months
+                    or (closing_month and current != closing_month)):
                 continue
             report, _, summary = store.comparison(stats, items, leaves, previous, current, settings, source["source_groups"])
             if summary["monthly_pct"] is not None and not summary.get("independent_total_check"):
                 raise ValueError("Comparison is missing the independent validation")
+            evidence = None
+            if contract and summary.get("independent_item_check") and summary.get("independent_total_check"):
+                evidence = {
+                    "contract_sha256": contract, "observation_start": source["from"],
+                    "total_weight": summary["basket_weight_pct"],
+                    "included_weights": report.loc[report.included, "weight_pct"].to_dict(),
+                    "checked_monthly_pct": summary["independent_total_check"]["monthly_pct"],
+                    "complete_after_days": settings.complete_after_days,
+                }
             artifact = ComparisonArtifact.model_validate(dict(
                 summary, calculated_at=calculated, observation_cutoff=source["until"],
                 exclusion_reasons=dict(Counter(str(reason) for reason in report.loc[~report.included, "reason"])),
+                link_evidence=evidence,
             ))
             comparisons.append(artifact.comparison(retain_partial_counts=True))
             check_disk()
@@ -169,10 +205,25 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
                            observation_start=source["from"], observation_cutoff=source["until"], calculated_at=calculated,
                            exported_at=datetime.now(timezone.utc), comparisons=comparisons, categories=categories,
                            methodology_version=info["version"],
-                           weight_version=weight_version, weight_year=2026)
+                           weight_version=weight_version, weight_year=weight_year or 2026)
 
 
-def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_free_mib=256):
+def headline_contract(config, hierarchy):
+    names = ("product_index.py", "bounded_product_index.py", "unit_normalization_2026_EN.py")
+    inputs = config.get("input_contract", {})
+    if any(not inputs.get(name) for name in names):
+        return None
+    definition = {"method": "root_mean_square", "schema": 1, "methodology": config["methodology"],
+                  "settings": {key: value for key, value in config["settings"].items() if key != "reference"},
+                  "inputs": {name: inputs[name] for name in names},
+                  "aggregation": {module.__name__: sha256(Path(module.__file__).read_bytes()).hexdigest()
+                                  for module in (publication_stats, common_basket)},
+                  "hierarchy": hierarchy.to_dict(orient="records")}
+    return sha256(json.dumps(definition, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_free_mib=256,
+           weight_year=None, weights_path=None, closing_month=None):
     state, output = state.resolve(), output.resolve()
     if output.is_relative_to(state) or min(batch_rows, scratch_mib) < 1 or min_free_mib < 0:
         raise ValueError("Export outside the source state with positive batch and scratch limits")
@@ -197,7 +248,8 @@ def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_fr
             os.environ["SQLITE_TMPDIR"] = str(stage)
             try:
                 scratch = stage / "products.sqlite"
-                result = build_export(engine, manifest, provenance, scratch, budget, batch_rows, check_disk)
+                result = build_export(engine, manifest, provenance, scratch, budget, batch_rows, check_disk,
+                                      weight_year=weight_year, weights_path=weights_path, closing_month=closing_month)
             finally:
                 if old_tmp is None:
                     os.environ.pop("SQLITE_TMPDIR", None)
@@ -230,9 +282,13 @@ def main():
     parser.add_argument("--batch-rows", type=int, default=4096)
     parser.add_argument("--scratch-mib", type=int, default=384)
     parser.add_argument("--min-free-mib", type=int, default=256)
+    parser.add_argument("--weight-year", type=int)
+    parser.add_argument("--weights-path", type=Path)
+    parser.add_argument("--closing-month")
     args = parser.parse_args()
     result = export(args.state, args.engine_version, args.output, batch_rows=args.batch_rows,
-                    scratch_mib=args.scratch_mib, min_free_mib=args.min_free_mib)
+                    scratch_mib=args.scratch_mib, min_free_mib=args.min_free_mib, weight_year=args.weight_year,
+                    weights_path=args.weights_path, closing_month=args.closing_month)
     print(json.dumps(dict(engine_version=result.engine_version, archive_version=result.archive_version,
                           comparisons=[row.current for row in result.comparisons])))
 

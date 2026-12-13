@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewMonths, previewStatus } from '../src/services/previewPresentation.ts'
+import { headlineLevelLabel, headlineLevelReason, previewMonths, previewStatus } from '../src/services/previewPresentation.ts'
 
 test('latest partial month is visible and zero is distinct from missing', () => {
   const november = { current: '2026-11', previous: '2026-10', status: 'provisional', monthly_pct: 0 }
@@ -12,6 +12,13 @@ test('latest partial month is visible and zero is distinct from missing', () => 
   assert.equal(previewMonths([november, december], '2026-11').previous, undefined)
   assert.match(previewStatus(result.current.status), /Ay içi/)
   assert.match(previewStatus(result.previous.status), /Tamamlanan ay/)
+})
+
+test('a provisional index level is labelled ineligible as the next base', () => {
+  assert.match(headlineLevelLabel('provisional'), /sonraki aya baz oluşturmaz/)
+  assert.match(headlineLevelLabel('accepted_closed'), /kapanış/)
+  assert.match(headlineLevelReason('policy_not_approved'), /henüz onaylanmadı/)
+  assert.match(headlineLevelReason('missing_previous_level'), /kapanış seviyesi bulunmuyor/)
 })
 
 test('latest measured month stays visible outside the selected chart and empty charts stay empty', () => {

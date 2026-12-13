@@ -20,6 +20,8 @@ from ..schemas import (
     RetailerOut,
 )
 from ..services import category_inflation, market_data, preliminary_export, preliminary_history, preliminary_inflation
+from ..services.preliminary_rollover import activation_paths
+from ..services.preliminary_index_policy import HeadlineLevel, headline_level, read_policy
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -70,14 +72,19 @@ def category_time_window(start: str, end: str, month: str | None):
 
 def dashboard_export():
     try:
-        return preliminary_export.read_export(settings.PRELIMINARY_EXPORT_PATH)
+        path, _ = activation_paths(settings.PRELIMINARY_ROLLOVER_ROOT, settings.PRELIMINARY_EXPORT_PATH)
+        data = preliminary_export.read_export(path)
+        if data is None and settings.PRELIMINARY_ROLLOVER_ROOT:
+            raise FileNotFoundError("Activated dashboard is missing")
+        return data
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Öncü pano çıktısı okunamadı.") from error
 
 
 def dashboard_history(response):
     try:
-        history, status = preliminary_history.history_for_api(settings.PRELIMINARY_HISTORY_PATH)
+        _, path = activation_paths(settings.PRELIMINARY_ROLLOVER_ROOT, history_path=settings.PRELIMINARY_HISTORY_PATH)
+        history, status = preliminary_history.history_for_api(path)
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Öncü hesaplama geçmişi okunamadı.") from error
     response.headers["X-Inflation-History-Status"] = status
@@ -109,6 +116,22 @@ def read_history_revisions(start: str, end: str, response: Response):
             if str(first)[:7] <= month <= str(last)[:7]]
 
 
+def approved_headline_policy():
+    if not settings.PRELIMINARY_HEADLINE_POLICY_PATH:
+        return None, None
+    try:
+        return read_policy(settings.PRELIMINARY_HEADLINE_POLICY_PATH)
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Onaylı öncü endeks yöntemi okunamadı.") from error
+
+
+@router.get("/preview/history/headline-level", response_model=HeadlineLevel, tags=["preview"])
+def read_headline_level(end: str, response: Response):
+    _, last, _ = category_time_window(end, end, None)
+    history, _ = dashboard_history(response)
+    return headline_level(history, last, *approved_headline_policy())
+
+
 @router.get("/preview/history/period", response_model=preliminary_history.PeriodResult, tags=["preview"])
 def read_history_period(end: str, response: Response, months: int = 1,
                         series: str = Query(default="headline", pattern=r"^(headline|0[1-9]|1[0-3])$")):
@@ -123,7 +146,19 @@ def read_history_period(end: str, response: Response, months: int = 1,
             })
         except ValueError as error:
             raise HTTPException(503, "Öncü pano çıktısı dönem hesabı için doğrulanamadı.") from error
-    return preliminary_history.period_result(history, last, months, series)
+    result = preliminary_history.period_result(history, last, months, series)
+    if series == "headline" and months > 1 and settings.PRELIMINARY_HEADLINE_POLICY_PATH:
+        policy = approved_headline_policy()
+        start = headline_level(history, result.start, *policy)
+        finish = headline_level(history, result.end, *policy)
+        if start.status == finish.status == "accepted_closed":
+            return result.model_copy(update={"monthly_or_cumulative_pct": 100 * (finish.level / start.level - 1),
+                                             "status": "provisional", "reason": None, "missing_months": []})
+        partial = finish.status == "provisional"
+        return result.model_copy(update={"monthly_or_cumulative_pct": None,
+                                         "status": "partial_window" if partial else "unavailable",
+                                         "reason": "partial_window" if partial else "no_validated_index"})
+    return result
 
 
 @router.get("/preview/meta", response_model=preliminary_export.ExportInfo | None, tags=["preview"])

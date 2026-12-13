@@ -18,6 +18,7 @@ export const periodReason: Record<string, string> = {
   missing_months: 'Bu dönem için yeterli kesintisiz aylık geçmiş henüz yok.',
   no_validated_index: 'Bu dönem için karşılaştırılabilir, doğrulanmış bir endeks dizisi yok.',
   incompatible_index: 'Dönemlerin endeks bazı, yöntem veya ağırlıkları uyumlu değil.',
+  invalid_chain: 'Bir önceki bağlantı eksik veya revize edildi. Endeks zinciri yeniden doğrulanmalı.',
   partial_window: 'Dönem tamamlanmadığı için birikimli değişim hesaplanamıyor.',
   no_comparable_items: 'Karşılaştırılabilir sepet sonucu bulunmuyor.',
 }
