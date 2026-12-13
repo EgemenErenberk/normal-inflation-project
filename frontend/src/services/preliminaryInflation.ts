@@ -57,13 +57,16 @@ export const getPreviewPeriod = (end: string, months: number, series = 'headline
   incomplete_window: boolean
 }>('/preview/history/period', { end, months, series })
 
-export const getHeadlineLevel = (end: string) => apiGet<{
+export interface HeadlineSeriesPoint {
   period: string
   base_period: string | null
   level: number | null
   status: 'accepted_closed' | 'provisional' | 'unavailable'
   reason: string | null
   coverage_pct: number | null
+  observed_through: string | null
   observation_cutoff: string | null
-  revision: { number: number } | null
-}>('/preview/history/headline-level', { end })
+}
+
+export const getHeadlineSeries = ({ start, end }: DateRange) =>
+  apiGet<HeadlineSeriesPoint[]>('/preview/history/headline-series', { start, end })

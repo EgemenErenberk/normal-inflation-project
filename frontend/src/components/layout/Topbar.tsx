@@ -14,6 +14,7 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { preset, setPreset, range, meta, previewPage } = useDateRange()
+  const lastIngestion = previewPage ? meta?.lastSuccessfulIngestion : meta?.lastUpdated
   const periodOptions = DATE_RANGE_PRESETS.filter((p) => !previewPage || p.value !== 'ALL')
     .map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))
   const [query, setQuery] = useState('')
@@ -45,7 +46,9 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           <h1 className="truncate text-base font-semibold text-navy sm:text-lg">{current?.label ?? 'Sayfa bulunamadı'}</h1>
           <p className="hidden items-center gap-1.5 text-xs text-muted sm:flex">
             <CalendarClock className="size-3.5" aria-hidden="true" />
-            {meta ? <>Son veri alımı · {formatDateTime(meta.lastUpdated)}</> : 'Veri alımı zamanı bilinmiyor.'}
+            {lastIngestion
+              ? <>Son veri alımı · {formatDateTime(lastIngestion)}</>
+              : 'Veri alımı zamanı bilinmiyor.'}
           </p>
         </div>
 

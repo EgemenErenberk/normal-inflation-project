@@ -21,7 +21,7 @@ from ..schemas import (
 )
 from ..services import category_inflation, market_data, preliminary_export, preliminary_history, preliminary_inflation
 from ..services.preliminary_rollover import activation_paths
-from ..services.preliminary_index_policy import HeadlineLevel, headline_level, read_policy
+from ..services.preliminary_index_policy import HeadlineLevel, HeadlineSeriesPoint, headline_level, headline_levels, read_policy
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -132,6 +132,14 @@ def read_headline_level(end: str, response: Response):
     return headline_level(history, last, *approved_headline_policy())
 
 
+@router.get("/preview/history/headline-series", response_model=list[HeadlineSeriesPoint], tags=["preview"])
+def read_headline_series(start: str, end: str, response: Response):
+    first, last, _ = category_time_window(start, end, None)
+    history, _ = dashboard_history(response)
+    policy = approved_headline_policy()
+    return headline_levels(history, pd.period_range(first, last, freq="M"), *policy)
+
+
 @router.get("/preview/history/period", response_model=preliminary_history.PeriodResult, tags=["preview"])
 def read_history_period(end: str, response: Response, months: int = 1,
                         series: str = Query(default="headline", pattern=r"^(headline|0[1-9]|1[0-3])$")):
@@ -149,8 +157,7 @@ def read_history_period(end: str, response: Response, months: int = 1,
     result = preliminary_history.period_result(history, last, months, series)
     if series == "headline" and months > 1 and settings.PRELIMINARY_HEADLINE_POLICY_PATH:
         policy = approved_headline_policy()
-        start = headline_level(history, result.start, *policy)
-        finish = headline_level(history, result.end, *policy)
+        start, finish = headline_levels(history, (result.start, result.end), *policy)
         if start.status == finish.status == "accepted_closed":
             return result.model_copy(update={"monthly_or_cumulative_pct": 100 * (finish.level / start.level - 1),
                                              "status": "provisional", "reason": None, "missing_months": []})

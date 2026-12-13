@@ -11,6 +11,7 @@ class PlatformMetaOut(BaseModel):
     """Top-level dataset range and freshness metadata."""
 
     lastUpdated: str
+    lastSuccessfulIngestion: str | None = None
     dataThrough: str
     firstPeriod: str
     isDemo: bool = False

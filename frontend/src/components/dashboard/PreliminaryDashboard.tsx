@@ -9,8 +9,7 @@ import { InflationTrendChart } from '@/components/charts/InflationTrendChart'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 import { PreliminaryCoverageDetails } from './CoverageDetails'
-import { PeriodInflation } from './PeriodInflation'
-import { HeadlineIndex } from './HeadlineIndex'
+import { ResearchIndexPanel } from './ResearchIndexPanel'
 
 export function PreliminaryDashboard() {
   const { range, previewUnavailable } = useDateRange()
@@ -21,6 +20,7 @@ export function PreliminaryDashboard() {
 
 function PreviewComparisons({ range }: { range: DateRange }) {
   const [month, setMonth] = useState<string>()
+  const { meta } = useDateRange()
   const { data: history } = useSWR('preview-history-meta', getPreviewHistoryMeta)
   const { data, error, mutate } = useSWR(['preview-comparisons', range.start, range.end],
     () => getPreliminaryInflation(range))
@@ -35,10 +35,11 @@ function PreviewComparisons({ range }: { range: DateRange }) {
         Son öncü aylık değişim · {formatPeriod(latest.current, 'long')} · {rate(latest.monthly_pct)}
       </p>}
     </Card>
-    <PeriodInflation range={range} />
+    <ResearchIndexPanel range={range} />
   </section>
   const cards = [
-    { label: 'Öncü aylık değişim', value: rate(current.monthly_pct), detail: previewStatus(current.status) },
+    { label: 'Öncü aylık değişim', value: rate(current.monthly_pct),
+      detail: `${formatPeriod(current.current, 'long')} · ${previewStatus(current.status)}` },
     { label: 'Önceki aylık değişim', value: rate(previous?.monthly_pct), detail: formatPeriod(current.previous, 'long') },
     { label: 'Ortak TÜİK ağırlık kapsamı', value: formatPercent(current.common_coverage_pct) },
     { label: 'Takip edilen ürün serisi', value: formatNumber(current.tracked_product_series) },
@@ -57,9 +58,18 @@ function PreviewComparisons({ range }: { range: DateRange }) {
     <p className="text-xs text-muted">
       {formatPeriod(current.previous, 'long')} – {formatPeriod(current.current, 'long')}
       {' · Son gözlem '}{current.observed_through ? formatDate(current.observed_through) : '—'}
-      {' · Hesaplama kesimi '}{current.observation_cutoff ? formatDate(current.observation_cutoff) : '—'}
-      {' · Son başarılı hesaplama '}{current.calculated_at ? formatDateTime(current.calculated_at) : '—'}
     </p>
+    <dl className="grid gap-x-5 gap-y-2 rounded-lg bg-surface-muted px-4 py-3 text-xs sm:grid-cols-3">
+      {[
+        ['Son veri alımı', meta?.lastSuccessfulIngestion ? formatDateTime(meta.lastSuccessfulIngestion) : '—'],
+        ['Son başarılı hesaplama', latest?.calculated_at ? formatDateTime(latest.calculated_at) : '—'],
+        [`Veri kesimi · ${formatPeriod(current.current, 'long')}`,
+          current.observation_cutoff ? formatDate(current.observation_cutoff) : '—'],
+      ].map(([label, value]) => <div key={label}>
+        <dt className="text-muted">{label}</dt>
+        <dd className="num mt-0.5 font-medium text-navy">{value}</dd>
+      </div>)}
+    </dl>
     {latest && current.current !== latest.current && <p className="text-xs text-muted">
       Son öncü aylık değişim · {formatPeriod(latest.current, 'long')} · {rate(latest.monthly_pct)}
     </p>}
@@ -71,8 +81,7 @@ function PreviewComparisons({ range }: { range: DateRange }) {
       </Card>)}
     </div>
     <PreliminaryCoverageDetails comparison={current} />
-    <HeadlineIndex month={current.current} />
-    <PeriodInflation range={range} />
+    <ResearchIndexPanel range={range} month={current.current} />
     <Card>
       <CardHeader title="Öncü aylık değişim karşılaştırması"
         description="Her ay kendi ortak sepetiyle hesaplanır. Ay içi sonuçlar geçicidir." />

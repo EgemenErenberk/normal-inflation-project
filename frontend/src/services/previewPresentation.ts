@@ -22,6 +22,8 @@ export function headlineLevelLabel(status: string) {
 
 export function headlineLevelReason(reason: string | null) {
   switch (reason) {
+    case 'before_base': return 'Bu dönem araştırma endeksinin bazından önce.'
+    case 'missing_link': return 'Bu ay için doğrulanmış aylık bağlantı bulunmuyor.'
     case 'policy_not_approved': return 'Araştırma endeksinin zincir yöntemi henüz onaylanmadı.'
     case 'missing_link_evidence': return 'Karşılaştırmanın sepet ve yöntem kanıtı eksik.'
     case 'missing_previous_level': return 'Bir önceki uygun kapanış seviyesi bulunmuyor.'

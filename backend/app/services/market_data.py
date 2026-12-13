@@ -162,6 +162,7 @@ def get_meta(db: Session) -> PlatformMetaOut:
 
     return PlatformMetaOut(
         lastUpdated=last_updated_str,
+        lastSuccessfulIngestion=last_updated_str if last_updated is not None else None,
         dataThrough=last_period.strftime("%Y-%m"),
         firstPeriod=first_period.strftime("%Y-%m"),
         isDemo=False,

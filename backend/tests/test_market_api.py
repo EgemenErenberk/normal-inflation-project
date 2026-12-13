@@ -2,6 +2,10 @@
 
 import os
 import sys
+from datetime import date, datetime, timezone
+from unittest.mock import MagicMock
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -22,6 +26,21 @@ from backend.app.services import market_data
 
 def _override_db():
     yield None
+
+
+@pytest.mark.parametrize("successful_at", [datetime(2026, 12, 11, 12, tzinfo=timezone.utc), None])
+def test_meta_successful_ingestion_uses_only_success_records(successful_at):
+    db = MagicMock()
+    db.execute.return_value.mappings.return_value.one.return_value = {
+        "first_period": date(2026, 10, 1),
+        "last_period": date(2026, 12, 1),
+        "last_updated": successful_at,
+    }
+    meta = market_data.get_meta(db)
+    query = str(db.execute.call_args.args[0])
+    assert "FROM public.all_ingestion_runs WHERE status = 'success'" in query
+    assert meta.lastSuccessfulIngestion == (successful_at.isoformat() if successful_at else None)
+    assert meta.lastUpdated
 
 
 def test_meta_endpoint(monkeypatch):

@@ -157,6 +157,7 @@ export interface DataSource {
 
 export interface PlatformMeta {
   lastUpdated: string
+  lastSuccessfulIngestion?: IsoDate | null
   dataThrough: YearMonth
   firstPeriod: YearMonth
   isDemo: boolean
