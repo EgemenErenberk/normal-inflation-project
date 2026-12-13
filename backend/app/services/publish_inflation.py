@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 import json
+from io import BytesIO
 import math
 import os
 from pathlib import Path
@@ -39,9 +40,13 @@ def log(stage, **details):
     print(json.dumps({"stage": stage, "peak_rss_mib": memory()[1], **details}), file=sys.stderr, flush=True)
 
 
-def inputs():
+WEIGHT_PATH = REPO / "data/weights/2026_weights.csv"
+
+
+def inputs(*, weights_bytes=None):
     hierarchy = pd.read_csv(REPO / "data/coicop_hierarchy.csv", dtype=str, keep_default_na=False)
-    weights = pd.read_csv(REPO / "data/weights/2026_weights.csv", dtype={"code": str, "parent_code": str},
+    weights = pd.read_csv(WEIGHT_PATH if weights_bytes is None else BytesIO(weights_bytes),
+                          dtype={"code": str, "parent_code": str},
                           keep_default_na=False)
     if hierarchy.code.duplicated().any() or weights.code.duplicated().any():
         raise ValueError("Duplicate COICOP reference entries")

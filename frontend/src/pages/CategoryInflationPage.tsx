@@ -14,6 +14,7 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { PageIntro } from '@/components/layout/PageIntro'
+import { PeriodInflation } from '@/components/dashboard/PeriodInflation'
 
 const STATUS: Record<CategoryPeriod['calculation_status'], string> = {
   complete: 'Tamamlandı', preliminary: 'Öncü · dönem henüz tamamlanmadı veya doğrulanmadı',
@@ -226,6 +227,7 @@ function CategoryDetails({ code, range, month }: { code: string; range: DateRang
 }
 
 function CategoryWindow({ code, range, initialMonth }: { code?: string; range: DateRange; initialMonth?: string }) {
+  const { previewPage } = useDateRange()
   const [month, setMonth] = useState(initialMonth && initialMonth >= range.start && initialMonth <= range.end ? initialMonth : undefined)
   const [sort, setSort] = useState('code')
   const { data, error, mutate } = useSWR(['category-inflation', range.start, range.end, undefined],
@@ -254,7 +256,10 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
             <option key={row.current_period} value={row.current_period}>{formatPeriod(row.current_period, 'long')}</option>)}
         </select>
       </label>
-      {code ? <CategoryDetails code={code} range={range} month={selected} /> : <>
+      {code ? <>
+        {previewPage && <PeriodInflation range={range} series={code} />}
+        <CategoryDetails code={code} range={range} month={selected} />
+      </> : <>
         <label className="flex flex-wrap items-center gap-2 text-sm text-muted">Kartları sırala
           <select className="rounded border border-border bg-surface p-2 text-navy" value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="code">COICOP kodu</option><option value="name">Kategori adı</option><option value="weight">Sepet ağırlığı</option>

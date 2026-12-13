@@ -1,4 +1,5 @@
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,21 @@ from backend.app.engine.publication_metadata import GROUPS, metadata
 from backend.app.main import app
 from backend.app.services import incremental_index as engine, observation_archive as archive, preliminary_export
 from test_change_aware_archive import catalog, update
+
+
+def test_preview_weight_provenance_matches_loaded_bytes_and_rejects_other_years(tmp_path, monkeypatch):
+    source = tmp_path / "weights.csv"
+    raw = preliminary_export.WEIGHT_PATH.read_bytes() + b"\n"
+    source.write_bytes(raw)
+    monkeypatch.setattr(preliminary_export, "WEIGHT_PATH", source)
+    window = {"from": "2026-10-01", "until": "2026-12-11"}
+    _, weights, identified = preliminary_export.preview_references(window)
+    assert set(weights.year) == {2026} and identified == sha256(raw).hexdigest()
+    with pytest.raises(ValueError, match="inside the 2026"):
+        preliminary_export.preview_references(window | {"until": "2027-01-01"})
+    source.write_bytes(raw.replace(b",2026,", b",2025,"))
+    with pytest.raises(ValueError, match="requires the 2026"):
+        preliminary_export.preview_references(window)
 
 
 @pytest.fixture()

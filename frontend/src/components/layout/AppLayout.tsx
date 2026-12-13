@@ -9,7 +9,7 @@ import { ErrorState } from '@/components/ui/States'
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
-  const { metaError, retryMeta } = useDateRange()
+  const { metaError, retryMeta, previewHistoryStale } = useDateRange()
 
   useEffect(() => {
     const item = findNavItem(location.pathname)
@@ -55,6 +55,9 @@ export function AppLayout() {
       <div className="lg:pl-64">
         <Topbar onOpenMenu={() => setMenuOpen(true)} />
         <main id="main-content" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
+          {previewHistoryStale && <p role="status" className="mb-4 rounded border border-border bg-surface-muted p-3 text-sm">
+            Güncel geçmiş dosyası okunamadı. Son doğrulanmış sonuçlar gösteriliyor.
+          </p>}
           {metaError ? <ErrorState error={metaError} onRetry={retryMeta} /> : <Outlet />}
         </main>
       </div>

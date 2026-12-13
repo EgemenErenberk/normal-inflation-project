@@ -25,7 +25,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Inflation-Generation"],
+    expose_headers=["X-Inflation-Generation", "X-Inflation-History-Status"],
 )
 
 @app.middleware("http")

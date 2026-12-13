@@ -13,7 +13,9 @@ interface TopbarProps {
 export function Topbar({ onOpenMenu }: TopbarProps) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { preset, setPreset, range, meta } = useDateRange()
+  const { preset, setPreset, range, meta, previewPage } = useDateRange()
+  const periodOptions = DATE_RANGE_PRESETS.filter((p) => !previewPage || p.value !== 'ALL')
+    .map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))
   const [query, setQuery] = useState('')
   const current = findNavItem(location.pathname)
 
@@ -67,18 +69,18 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
           label="Tarih aralığı"
           value={preset}
           onChange={setPreset}
-          options={DATE_RANGE_PRESETS.map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))}
+          options={periodOptions}
           className="max-sm:hidden"
         />
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 sm:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2 sm:hidden">
         <SegmentedControl
           label="Tarih aralığı"
           size="sm"
           value={preset}
           onChange={setPreset}
-          options={DATE_RANGE_PRESETS.map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))}
+          options={periodOptions}
         />
         {range && (
           <span className="num text-[11px] text-muted">

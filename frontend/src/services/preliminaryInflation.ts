@@ -37,3 +37,22 @@ export const getPreliminaryMeta = () => apiGet<{
   observation_cutoff: string
   calculated_at: string
 } | null>('/preview/meta')
+
+export const getPreviewHistoryMeta = () => apiGet<{
+  first: string | null
+  last: string | null
+  available_months: string[]
+  latest_monthly: PreliminaryComparison | null
+  history_status: 'current' | 'stale'
+} | null>('/preview/history/meta')
+
+export const getPreviewPeriod = (end: string, months: number, series = 'headline') => apiGet<{
+  start: string
+  end: string
+  months: number
+  monthly_or_cumulative_pct: number | null
+  status: 'complete' | 'provisional' | 'partial_window' | 'unavailable'
+  reason: string | null
+  missing_months: string[]
+  incomplete_window: boolean
+}>('/preview/history/period', { end, months, series })

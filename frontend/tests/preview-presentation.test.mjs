@@ -13,3 +13,13 @@ test('latest partial month is visible and zero is distinct from missing', () => 
   assert.match(previewStatus(result.current.status), /Ay içi/)
   assert.match(previewStatus(result.previous.status), /Tamamlanan ay/)
 })
+
+test('latest measured month stays visible outside the selected chart and empty charts stay empty', () => {
+  const november = { current: '2026-11', previous: '2026-10', status: 'provisional', monthly_pct: 0 }
+  const gap = { current: '2027-02', previous: '2027-01', status: 'unavailable', monthly_pct: null }
+  const result = previewMonths([gap], undefined, november)
+  assert.equal(result.current, undefined)
+  assert.equal(result.latest?.monthly_pct, 0)
+  assert.deepEqual(result.available, [])
+  assert.equal(previewMonths([]).latest, undefined)
+})

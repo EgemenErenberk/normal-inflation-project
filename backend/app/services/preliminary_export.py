@@ -4,16 +4,17 @@ from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, timezone
 from functools import lru_cache
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import Annotated, Literal
 
 import pandas as pd
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..engine import category_index, common_basket
 from ..engine.publication_metadata import GROUPS, committed_observations, read_json, version_path
@@ -23,7 +24,7 @@ from .category_inflation import CategoryPeriodDetail
 from .incremental_index import exclusive, sync_dir
 from .index_checkpoints import MIB, usage
 from .preliminary_inflation import ComparisonArtifact, Month, PreliminaryComparison
-from .publish_inflation import inputs, read_items
+from .publish_inflation import WEIGHT_PATH, inputs, read_items
 
 
 class ExportInfo(BaseModel):
@@ -36,6 +37,22 @@ class ExportInfo(BaseModel):
     observation_cutoff: date
     calculated_at: datetime
     exported_at: datetime
+    methodology_version: str | None = None
+    weight_version: str | None = None
+    weight_year: int | None = None
+
+
+Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ValidatedIndex(BaseModel):
+    level: float = Field(gt=0, allow_inf_nan=False)
+    series: Identifier
+    base_period: Month
+    methodology: Identifier
+    methodology_version: Identifier
+    weight_version: Identifier
+    validation_id: Identifier
 
 
 class CategoryHistory(BaseModel):
@@ -46,6 +63,7 @@ class CategoryHistory(BaseModel):
 class DashboardExport(ExportInfo):
     comparisons: list[PreliminaryComparison]
     categories: dict[str, CategoryHistory]
+    validated_indices: dict[Month, dict[str, ValidatedIndex]] = Field(default_factory=dict)
 
 
 @lru_cache(maxsize=2)
@@ -86,13 +104,23 @@ def committed_pair(root, engine_id):
     return engine, state, provenance
 
 
+def preview_references(window):
+    if any(date.fromisoformat(window[key]).year != 2026 for key in ("from", "until")):
+        raise ValueError("Preview export only supports observation windows inside the 2026 weight year")
+    raw = WEIGHT_PATH.read_bytes()
+    hierarchy, weights = inputs(weights_bytes=raw)
+    if set(weights["year"]) != {2026}:
+        raise ValueError("Preview export requires the 2026 reference weight table")
+    return hierarchy, weights, sha256(raw).hexdigest()
+
+
 def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, check_disk):
     source, info = committed_observations(engine, state)
     context, settings = category_index.observation_context(source, info)
     calculated = datetime.fromisoformat(info["run_at"])
     if calculated.utcoffset() is None:
         raise ValueError("Engine calculation time requires a timezone")
-    hierarchy, weights = inputs()
+    hierarchy, weights, weight_version = preview_references(state["window"])
     leaves = common_basket.leaf_weights(hierarchy, weights)
     names = hierarchy.set_index("code").name_tr.to_dict()
     items = read_items(engine, settings.reference)
@@ -139,7 +167,9 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
     return DashboardExport(format=1, engine_version=engine.name, archive_version=provenance["version"],
                            archive_guarantee=provenance["guarantee"], reference_period=settings.reference,
                            observation_start=source["from"], observation_cutoff=source["until"], calculated_at=calculated,
-                           exported_at=datetime.now(timezone.utc), comparisons=comparisons, categories=categories)
+                           exported_at=datetime.now(timezone.utc), comparisons=comparisons, categories=categories,
+                           methodology_version=info["version"],
+                           weight_version=weight_version, weight_year=2026)
 
 
 def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_free_mib=256):

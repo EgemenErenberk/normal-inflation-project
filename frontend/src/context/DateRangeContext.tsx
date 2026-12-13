@@ -5,17 +5,20 @@ import { api } from '@/services'
 import { addMonths } from '@/lib/utils'
 import type { DateRange, DateRangePreset, PlatformMeta } from '@/types'
 import { isPreliminaryPage } from '@/config/env'
-import { getPreliminaryMeta } from '@/services/preliminaryInflation'
+import { getPreliminaryMeta, getPreviewHistoryMeta } from '@/services/preliminaryInflation'
+import { previewChartStart } from '@/services/previewPeriods'
 
 export const DATE_RANGE_PRESETS: { value: DateRangePreset; label: string; months: number | null }[] = [
-  { value: '6M', label: '6A', months: 6 },
-  { value: '1Y', label: '1Y', months: 12 },
-  { value: '2Y', label: '2Y', months: 24 },
-  { value: '3Y', label: '3Y', months: 36 },
+  { value: '3M', label: '3 Ay', months: 3 },
+  { value: '6M', label: '6 Ay', months: 6 },
+  { value: '1Y', label: '1 Yıl', months: 12 },
+  { value: '2Y', label: '2 Yıl', months: 24 },
+  { value: '3Y', label: '3 Yıl', months: 36 },
   { value: 'ALL', label: 'Tümü', months: null },
 ]
 
 export const PRESET_DESCRIPTIONS: Record<DateRangePreset, string> = {
+  '3M': 'Son 3 ay',
   '6M': 'Son 6 ay',
   '1Y': 'Son 12 ay',
   '2Y': 'Son 24 ay',
@@ -30,6 +33,8 @@ interface DateRangeContextValue {
   meta: PlatformMeta | undefined
   metaError: unknown
   previewUnavailable: boolean
+  previewPage: boolean
+  previewHistoryStale: boolean
   retryMeta: () => void
 }
 
@@ -44,29 +49,38 @@ function resolveRange(preset: DateRangePreset, meta: PlatformMeta): DateRange {
 }
 
 export function DateRangeProvider({ children }: { children: ReactNode }) {
-  const [preset, setPreset] = useState<DateRangePreset>('1Y')
+  const [marketPreset, setMarketPreset] = useState<DateRangePreset>('1Y')
+  const [previewPreset, setPreviewPreset] = useState<DateRangePreset>('3M')
   const { data: meta, error: metaError, mutate } = useSWR('meta', () => api.getMeta(), {
     shouldRetryOnError: false,
   })
   const previewPage = isPreliminaryPage(useLocation().pathname)
   const preview = useSWR(previewPage ? 'preview-meta' : null, getPreliminaryMeta)
+  const history = useSWR(previewPage ? 'preview-history-meta' : null, getPreviewHistoryMeta)
   const previewInfo = preview.data
+  const previewEnd = history.data ? history.data.last : previewInfo?.observation_cutoff.slice(0, 7)
+  const preset = previewPage ? previewPreset : marketPreset
 
   const value = useMemo<DateRangeContextValue>(
     () => ({
       preset,
-      setPreset,
-      range: previewInfo ? resolveRange(preset, {
-        isDemo: false, lastUpdated: meta?.lastUpdated ?? '',
-        firstPeriod: previewInfo.observation_start.slice(0, 7),
-        dataThrough: previewInfo.observation_cutoff.slice(0, 7),
-      }) : meta ? resolveRange(preset, meta) : null,
+      setPreset: previewPage ? setPreviewPreset : setMarketPreset,
+      range: previewPage
+        ? previewEnd ? { preset, start: previewChartStart(previewEnd, preset), end: previewEnd } : null
+        : meta ? resolveRange(preset, meta) : null,
       meta,
-      metaError: previewPage ? preview.error : metaError,
-      previewUnavailable: previewPage && previewInfo === null,
-      retryMeta: () => { void (previewPage ? preview.mutate() : mutate()) },
+      metaError: previewPage ? history.error ?? (history.data ? undefined : preview.error) : metaError,
+      previewUnavailable: previewPage && (history.data ? history.data.last === null
+        : previewInfo === null && history.data === null),
+      previewPage,
+      previewHistoryStale: previewPage && history.data?.history_status === 'stale',
+      retryMeta: () => {
+        if (previewPage) { void preview.mutate(); void history.mutate() }
+        else void mutate()
+      },
     }),
-    [preset, meta, metaError, mutate, previewInfo, preview.error, preview.mutate, previewPage],
+    [preset, meta, metaError, mutate, previewInfo, preview.error, preview.mutate, previewPage,
+      previewEnd, history.data, history.error, history.mutate],
   )
 
   return <DateRangeContext.Provider value={value}>{children}</DateRangeContext.Provider>

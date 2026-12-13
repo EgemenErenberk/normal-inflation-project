@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from ..schemas import (
     ProductPriceOut,
     RetailerOut,
 )
-from ..services import category_inflation, market_data, preliminary_export, preliminary_inflation
+from ..services import category_inflation, market_data, preliminary_export, preliminary_history, preliminary_inflation
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -75,6 +75,57 @@ def dashboard_export():
         raise HTTPException(503, "Öncü pano çıktısı okunamadı.") from error
 
 
+def dashboard_history(response):
+    try:
+        history, status = preliminary_history.history_for_api(settings.PRELIMINARY_HISTORY_PATH)
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Öncü hesaplama geçmişi okunamadı.") from error
+    response.headers["X-Inflation-History-Status"] = status
+    return history, status
+
+
+@router.get("/preview/history/meta", tags=["preview"])
+def read_history_meta(response: Response):
+    history, status = dashboard_history(response)
+    if history is None:
+        return None
+    months = sorted(history.months)
+    latest = next((history.months[month].headline for month in reversed(months)
+                   if history.months[month].headline.monthly_pct is not None), None)
+    return {"first": months[0] if months else None, "last": months[-1] if months else None, "available_months": months,
+            "latest_monthly": latest, "history_status": status}
+
+
+@router.get("/preview/history/revisions", tags=["preview"])
+def read_history_revisions(start: str, end: str, response: Response):
+    first, last, _ = category_time_window(start, end, None)
+    history, _ = dashboard_history(response)
+    if not history:
+        return []
+    return [{"period": month, "headline_method": row.revision.provenance.headline_method,
+             "category_method": row.revision.provenance.category_method,
+             "revision": row.revision, "superseded": row.superseded}
+            for month, row in sorted(history.months.items())
+            if str(first)[:7] <= month <= str(last)[:7]]
+
+
+@router.get("/preview/history/period", response_model=preliminary_history.PeriodResult, tags=["preview"])
+def read_history_period(end: str, response: Response, months: int = 1,
+                        series: str = Query(default="headline", pattern=r"^(headline|0[1-9]|1[0-3])$")):
+    _, last, _ = category_time_window(end, end, None)
+    if months not in preliminary_history.WINDOWS:
+        raise HTTPException(422, "Desteklenmeyen dönem uzunluğu.")
+    history, status = dashboard_history(response)
+    if status == "unconfigured" and (result := dashboard_export()) is not None:
+        try:
+            history = preliminary_history.History(months={
+                row.headline.current: row for row in preliminary_history.imported_records(result)
+            })
+        except ValueError as error:
+            raise HTTPException(503, "Öncü pano çıktısı dönem hesabı için doğrulanamadı.") from error
+    return preliminary_history.period_result(history, last, months, series)
+
+
 @router.get("/preview/meta", response_model=preliminary_export.ExportInfo | None, tags=["preview"])
 def read_preview_meta():
     result = dashboard_export()
@@ -82,33 +133,48 @@ def read_preview_meta():
 
 
 @router.get("/preview/comparisons", response_model=list[preliminary_inflation.PreliminaryComparison], tags=["preview"])
-def read_preview_comparisons(start: str, end: str):
+def read_preview_comparisons(start: str, end: str, response: Response):
     first, last, _ = category_time_window(start, end, None)
-    result = dashboard_export()
-    known = {row.current: row for row in result.comparisons} if result else {}
+    history, _ = dashboard_history(response)
+    if history is not None:
+        known = {month: record.headline for month, record in history.months.items()}
+    else:
+        result = dashboard_export()
+        known = {row.current: row for row in result.comparisons} if result else {}
     return [known.get(str(month)) or preliminary_inflation.PreliminaryComparison(
         previous=str(month - 1), current=str(month), status="unavailable",
     ) for month in pd.period_range(first, last, freq="M")]
 
 
-def preview_categories(references, start, end, month, detail=False):
+def preview_categories(references, start, end, month, response, detail=False):
     window = category_time_window(start, end, month)
-    result = dashboard_export()
-    data = {code: history.model_dump() for code, history in result.categories.items()} if result else {}
+    history, _ = dashboard_history(response)
+    if history is not None:
+        first, last, _ = window
+        records = [(period, record) for period, record in sorted(history.months.items())
+                   if str(first)[:7] <= period <= str(last)[:7]]
+        bases = {period: record.revision.provenance.reference_period for period, record in records}
+        data = {ref["code"]: {
+            "base_period_by_month": bases,
+            "historical_series": [record.categories[ref["code"]].model_dump() for _, record in records],
+        } for ref in references}
+    else:
+        result = dashboard_export()
+        data = {code: history.model_dump() for code, history in result.categories.items()} if result else {}
     return category_inflation.rows_from_data(data, references, *window, detail=detail, latest_first=True)
 
 
 @router.get("/preview/categories", response_model=list[category_inflation.CategorySummary], tags=["preview"])
-def read_preview_categories(start: str, end: str, month: str | None = None):
-    return list(preview_categories(read_category_reference(), start, end, month))
+def read_preview_categories(start: str, end: str, response: Response, month: str | None = None):
+    return list(preview_categories(read_category_reference(), start, end, month, response))
 
 
 @router.get("/preview/categories/{code}", response_model=category_inflation.CategoryDetail, tags=["preview"])
-def read_preview_category(code: str, start: str, end: str, month: str | None = None):
+def read_preview_category(code: str, start: str, end: str, response: Response, month: str | None = None):
     references = [ref for ref in read_category_reference() if ref["code"] == code]
     if not references:
         raise HTTPException(404, "Kategori bulunamadı.")
-    return next(preview_categories(references, start, end, month, detail=True))
+    return next(preview_categories(references, start, end, month, response, detail=True))
 
 
 @router.get("/inflation/categories", response_model=list[category_inflation.CategorySummary], tags=["inflation"])

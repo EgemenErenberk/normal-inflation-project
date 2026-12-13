@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     BASKET_INDEX_PATH: str = ""
     PRELIMINARY_BASKET_PATH: str = ""
     PRELIMINARY_EXPORT_PATH: str = ""
+    PRELIMINARY_HISTORY_PATH: str = ""
     CATEGORY_INDEX_PATH: str = ""
 
     model_config = SettingsConfigDict(

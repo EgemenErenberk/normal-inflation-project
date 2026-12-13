@@ -110,7 +110,7 @@ def rows_from_data(data, references, start, end, month, detail=False, *, latest_
         model = CategoryDetail if detail else CategorySummary
         yield model.model_validate({
             "category_code": ref["code"], "category_name": ref["name"], "category_weight": ref["weight"],
-            "base_period": artifact.get("base_period", "2026-02"),
+            "base_period": artifact.get("base_period_by_month", {}).get(month, artifact.get("base_period", "2026-02")),
             "current": current, "historical_series": history,
         })
 

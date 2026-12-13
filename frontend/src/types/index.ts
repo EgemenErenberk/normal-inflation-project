@@ -10,7 +10,7 @@ export type YearMonth = string
 /** ISO date string, e.g. "2026-10-15" */
 export type IsoDate = string
 
-export type DateRangePreset = '6M' | '1Y' | '2Y' | '3Y' | 'ALL'
+export type DateRangePreset = '3M' | '6M' | '1Y' | '2Y' | '3Y' | 'ALL'
 
 export interface DateRange {
   preset: DateRangePreset
