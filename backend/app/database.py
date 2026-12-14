@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     PRELIMINARY_HISTORY_PATH: str = ""
     PRELIMINARY_ROLLOVER_ROOT: str = ""
     PRELIMINARY_HEADLINE_POLICY_PATH: str = ""
+    PRELIMINARY_JEVONS_POLICY_PATH: str = ""
     CATEGORY_INDEX_PATH: str = ""
 
     model_config = SettingsConfigDict(

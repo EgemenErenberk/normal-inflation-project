@@ -1,5 +1,5 @@
 """Apply an independently approved headline index policy to validated monthly links."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import math
 from pathlib import Path
@@ -10,12 +10,13 @@ import pandas as pd
 from pydantic import BaseModel, Field, FiniteFloat
 
 from .preliminary_export import Identifier
-from .preliminary_history import Revision, closed_relative
+from .preliminary_history import Revision, closed_relative, enrichment_baseline
 from .preliminary_inflation import Month
 
 
 class HeadlinePolicy(BaseModel):
     format: Literal[1]
+    method: Literal["jevons", "root_mean_square"] = "root_mean_square"
     approval_id: Identifier
     approved_by: Identifier
     methodology_evidence: Identifier
@@ -45,6 +46,68 @@ class HeadlineLevel(HeadlineSeriesPoint):
     approval_id: str | None = None
 
 
+class ResearchIndicator(HeadlineSeriesPoint):
+    method: Literal["jevons", "root_mean_square"]
+    role: Literal["primary", "alternative"]
+    methodology_version: Literal["1"] = "1"
+    previous_period: Month
+    monthly_pct: FiniteFloat | None = None
+    monthly_unavailable_reason: str | None = None
+    observation_status: Literal["closed", "open", "unknown"]
+    common_items: int | None = None
+    effective_weight_pct: FiniteFloat | None = None
+    revision_digest: str | None = None
+    policy_sha256: str | None = None
+    contract_sha256: str | None = None
+    weight_sha256: str | None = None
+    published_at: datetime | None = None
+
+
+class ResearchMonth(BaseModel):
+    period: Month
+    primary: ResearchIndicator
+    alternative: ResearchIndicator
+
+
+def research_months(history, periods, jevons_policy, rms_policy, *, unreadable=()):
+    records = history.months if history is not None else {}
+    output = {}
+    for method, role, policy in (("jevons", "primary", jevons_policy),
+                                 ("root_mean_square", "alternative", rms_policy)):
+        incompatible_base = policy[0] is not None and policy[0].base_period != "2026-10"
+        if incompatible_base:
+            policy = (None, None)
+        points = headline_levels(history, periods, *policy)
+        for period, point in zip(periods, points, strict=True):
+            record = records.get(str(period))
+            row = record.headline if record else None
+            link = row.jevons if row and method == "jevons" else row
+            evidence = link.link_evidence if link else None
+            rate = link.monthly_pct if link else None
+            fields = point.model_dump(include=set(HeadlineSeriesPoint.model_fields))
+            fields["base_period"] = fields["base_period"] or "2026-10"
+            if incompatible_base:
+                fields["reason"] = "policy_incompatible"
+            if method in unreadable:
+                fields["reason"] = "policy_unreadable"
+            output.setdefault(str(period), {})[role] = ResearchIndicator(
+                **fields, method=method, role=role, previous_period=str(period - 1), monthly_pct=rate,
+                monthly_unavailable_reason=(None if rate is not None else
+                                            getattr(link, "unavailable_reason", None) or
+                                            ("missing_method_artifact" if row and not link else "no_comparable_items")),
+                observation_status=("closed" if row.engine_month_complete and row.status == "provisional" else "open")
+                if row and row.engine_month_complete is not None else "unknown",
+                common_items=row.common_items if row else None,
+                effective_weight_pct=math.fsum(evidence.included_weights.values()) if evidence else None,
+                revision_digest=record.revision.digest if record else None,
+                policy_sha256=point.policy_sha256,
+                contract_sha256=evidence.contract_sha256 if evidence else None,
+                weight_sha256=record.revision.provenance.weight_version if record else None,
+                published_at=record.revision.accepted_at if record else None,
+            )
+    return [ResearchMonth(period=period, **methods) for period, methods in output.items()]
+
+
 def read_policy(path):
     raw = Path(path).read_bytes()
     return HeadlinePolicy.model_validate_json(raw), sha256(raw).hexdigest()
@@ -52,10 +115,15 @@ def read_policy(path):
 
 def eligible(record, policy, previous):
     row = record.headline
+    if policy.method == "jevons":
+        if row.jevons is None or row.jevons.monthly_pct is None:
+            return "jevons_not_available"
+        row = row.model_copy(update={"method": policy.method, "monthly_pct": row.jevons.monthly_pct,
+                                     "link_evidence": row.jevons.link_evidence})
     evidence, origin = row.link_evidence, record.revision.provenance
     if evidence is None or origin.export_sha256 is None:
         return "missing_link_evidence"
-    if (row.method != "root_mean_square" or evidence.contract_sha256 != policy.contract_sha256
+    if (row.method != policy.method or evidence.contract_sha256 != policy.contract_sha256
             or origin.weight_version != policy.weight_sha256 or origin.weight_year != int(row.current[:4])):
         return "policy_incompatible"
     if (row.monthly_pct is None or row.monthly_pct <= -100 or row.source_failures
@@ -85,8 +153,13 @@ def eligible(record, policy, previous):
         shared_pct = 100 * math.fsum(weights[code] for code in shared) / evidence.total_weight
         if shared_pct < policy.min_shared_weight_pct:
             return "insufficient_basket_overlap"
-    if (any(revision.headline_closed is not False for revision in record.superseded)
-            and policy.reviewed_closed_revisions.get(row.current) != record.revision.digest):
+    baseline = enrichment_baseline(record)
+    superseded = record.superseded[:-1] if baseline else record.superseded
+    review_required = any(revision.headline_closed is not False for revision in superseded)
+    review_digest = record.revision.digest
+    if baseline and policy.method == "root_mean_square":
+        review_digest = baseline.digest
+    if review_required and policy.reviewed_closed_revisions.get(row.current) != review_digest:
         return "closed_revision_requires_review"
     return None
 
@@ -102,9 +175,11 @@ def chain_steps(records, policy):
             problem = "missing_link" if record is None else eligible(record, policy, earlier)
             if problem is None:
                 complete = closed_relative(record, "headline") is not None
-                level *= 1 + record.headline.monthly_pct / 100
+                row = record.headline
+                link = row.jevons if policy.method == "jevons" else row
+                level *= 1 + link.monthly_pct / 100
                 invalid_level = not math.isfinite(level) or level <= 0
-                earlier = record.headline.link_evidence
+                earlier = link.link_evidence
         if period == base + 1:
             # The normalized base is usable only once its first adjacent link closes.
             base_problem = problem or ("missing_previous_level" if not complete else None)

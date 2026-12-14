@@ -276,6 +276,11 @@ def test_january_preview_before_wait_and_december_refresh_without_january_weight
     advance = rollover.publish_preliminary(root, **activation, next_export=jan, next_state=jan_state,
                                            as_of=date(2027, 1, 3))
     assert advance["closing_pending"] and exports.read_export(rollover.activation_paths(root)[0]).reference_period == "2027-01"
+    january.exported_at = january.exported_at.replace(minute=1)
+    dump(jan, january)
+    replay = rollover.publish_preliminary(root, **activation, next_export=jan, next_state=jan_state,
+                                          as_of=date(2027, 1, 3))
+    assert replay["reused"] and replay["version"] == advance["version"]
     required = rollover.rollover_plan(exports.read_export(active), date(2027, 1, 3))
     assert required["next_window"] is None and required["next_preliminary_window"]["base"] == "2027-01"
     separate = tmp_path / "december-root"

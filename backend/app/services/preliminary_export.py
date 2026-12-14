@@ -134,7 +134,7 @@ def preview_references(window, *, weight_year=None, weights_path=None, closing_m
 
 
 def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, check_disk, *,
-                 weight_year=None, weights_path=None, closing_month=None):
+                 weight_year=None, weights_path=None, closing_month=None, comparison_month=None):
     source, info = committed_observations(engine, state)
     context, settings = category_index.observation_context(source, info)
     calculated = datetime.fromisoformat(info["run_at"])
@@ -145,7 +145,12 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
         closing_month=closing_month, complete_after_days=settings.complete_after_days,
     )
     leaves = common_basket.leaf_weights(hierarchy, weights)
+    target = closing_month or comparison_month
+    if comparison_month and (closing_month or comparison_month != source["until"][:7]):
+        raise ValueError("A current comparison must match the committed cutoff month")
     contract = headline_contract(state["configuration"], hierarchy)
+    from . import jevons_headline
+    jevons_contract = jevons_headline.contract_digest(contract) if contract else None
     names = hierarchy.set_index("code").name_tr.to_dict()
     items = read_items(engine, settings.reference)
     paths = sorted((engine / "product_prices_month").glob("division=*.parquet"))
@@ -157,18 +162,19 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
     if items.empty or not items.period.between(settings.reference, source["until"][:7]).all():
         raise ValueError("Invalid monthly item artifact window")
 
-    comparisons = []
+    comparisons, jevons_inputs = [], {}
     categories = {code: CategoryHistory(base_period=settings.reference, historical_series=[]) for code in sorted(GROUPS)}
     with closing(sqlite3.connect(scratch)) as db:
         store = ProductStore(db, scratch_bytes)
-        store.load(paths, first=source["from"][:7], last=closing_month or source["until"][:7],
+        store.load(paths, first=str(pd.Period(comparison_month, freq="M") - 1) if comparison_month else source["from"][:7],
+                   last=target or source["until"][:7],
                    batch_rows=batch_rows, disk_check=check_disk)
         stats = store.statistics()
         months = set(stats.index.get_level_values(0))
         for current in sorted(months):
             previous = str(pd.Period(current, freq="M") - 1)
             if (current < settings.reference or previous not in months
-                    or (closing_month and current != closing_month)):
+                    or (target and current != target)):
                 continue
             report, _, summary = store.comparison(stats, items, leaves, previous, current, settings, source["source_groups"])
             if summary["monthly_pct"] is not None and not summary.get("independent_total_check"):
@@ -188,6 +194,8 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
                 link_evidence=evidence,
             ))
             comparisons.append(artifact.comparison(retain_partial_counts=True))
+            included = report.loc[report.included, ["weight_pct", "jevons_relative"]]
+            jevons_inputs[current] = (dict(zip(included.index, included.itertuples(index=False, name=None))), evidence)
             check_disk()
         periods = {row.current for row in comparisons}
         for division, row in store.categories(stats, context, settings, leaves.set_index("code"), names):
@@ -200,6 +208,13 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
             check_disk()
     if not comparisons or any(len(c.historical_series) != len(comparisons) for c in categories.values()):
         raise ValueError("Incomplete preliminary comparison or category history")
+    for index, comparison in enumerate(comparisons):
+        included, evidence = jevons_inputs[comparison.current]
+        comparison.jevons = jevons_headline.reconcile(
+            included, {code: category.historical_series[index] for code, category in categories.items()},
+            lambda checked: dict(evidence, contract_sha256=jevons_contract, checked_monthly_pct=checked)
+            if evidence and jevons_contract else None,
+        )
     return DashboardExport(format=1, engine_version=engine.name, archive_version=provenance["version"],
                            archive_guarantee=provenance["guarantee"], reference_period=settings.reference,
                            observation_start=source["from"], observation_cutoff=source["until"], calculated_at=calculated,
@@ -223,7 +238,7 @@ def headline_contract(config, hierarchy):
 
 
 def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_free_mib=256,
-           weight_year=None, weights_path=None, closing_month=None):
+           weight_year=None, weights_path=None, closing_month=None, comparison_month=None):
     state, output = state.resolve(), output.resolve()
     if output.is_relative_to(state) or min(batch_rows, scratch_mib) < 1 or min_free_mib < 0:
         raise ValueError("Export outside the source state with positive batch and scratch limits")
@@ -249,7 +264,8 @@ def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_fr
             try:
                 scratch = stage / "products.sqlite"
                 result = build_export(engine, manifest, provenance, scratch, budget, batch_rows, check_disk,
-                                      weight_year=weight_year, weights_path=weights_path, closing_month=closing_month)
+                                      weight_year=weight_year, weights_path=weights_path, closing_month=closing_month,
+                                      comparison_month=comparison_month)
             finally:
                 if old_tmp is None:
                     os.environ.pop("SQLITE_TMPDIR", None)
@@ -285,12 +301,17 @@ def main():
     parser.add_argument("--weight-year", type=int)
     parser.add_argument("--weights-path", type=Path)
     parser.add_argument("--closing-month")
+    parser.add_argument("--comparison-month", help="Export only the committed cutoff month's comparison")
     args = parser.parse_args()
     result = export(args.state, args.engine_version, args.output, batch_rows=args.batch_rows,
                     scratch_mib=args.scratch_mib, min_free_mib=args.min_free_mib, weight_year=args.weight_year,
-                    weights_path=args.weights_path, closing_month=args.closing_month)
+                    weights_path=args.weights_path, closing_month=args.closing_month, comparison_month=args.comparison_month)
     print(json.dumps(dict(engine_version=result.engine_version, archive_version=result.archive_version,
-                          comparisons=[row.current for row in result.comparisons])))
+                          comparisons=[row.current for row in result.comparisons],
+                          methods={row.current: {"root_mean_square": row.monthly_pct is not None,
+                                                 "jevons": row.jevons.monthly_pct is not None,
+                                                 "jevons_unavailable_reason": row.jevons.unavailable_reason}
+                                   for row in result.comparisons})))
 
 
 if __name__ == "__main__":

@@ -52,12 +52,17 @@ def test_committed_export_api_and_last_good(committed, monkeypatch):
     assert (nov.previous, nov.current, nov.status) == ("2026-10", "2026-11", "provisional")
     assert (dec.previous, dec.current, dec.status) == ("2026-11", "2026-12", "partial_window")
     assert nov.monthly_pct == pytest.approx(1) and dec.monthly_pct == pytest.approx(1)
+    assert nov.jevons.monthly_pct == pytest.approx(nov.monthly_pct)
+    assert dec.jevons.monthly_pct == pytest.approx(dec.monthly_pct)
     assert dec.observed_through == date(2026, 12, 11)
     assert dec.tracked_product_series > 0 and sum(dec.exclusion_reasons.values()) == dec.excluded_items
     assert dec.annual_pct is None and dec.previous_period_coverage is None
     assert set(payload.categories) == GROUPS
     assert all(row.price_index is None and row.annual_inflation is None
                for group in payload.categories.values() for row in group.historical_series)
+    scoped = preliminary_export.export(root, version, output.with_name("current.json"), batch_rows=3,
+                                       scratch_mib=16, min_free_mib=0, comparison_month="2026-12")
+    assert scoped.comparisons == [dec]
     monkeypatch.setattr(settings, "PRELIMINARY_EXPORT_PATH", str(output))
     client = TestClient(app)
     assert client.get("/api/v1/preview/meta").json()["archive_version"] == archived

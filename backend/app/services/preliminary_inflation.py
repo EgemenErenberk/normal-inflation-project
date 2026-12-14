@@ -31,6 +31,14 @@ class HeadlineLinkEvidence(BaseModel):
     complete_after_days: int = Field(ge=0)
 
 
+class JevonsComparison(BaseModel):
+    method: Literal["jevons"] = "jevons"
+    methodology_version: Literal["1"] = "1"
+    monthly_pct: FiniteFloat | None = None
+    unavailable_reason: Literal["no_common_items", "category_reconciliation_failed"] | None = None
+    link_evidence: HeadlineLinkEvidence | None = None
+
+
 class PreliminaryComparison(BaseModel):
     previous: Month
     current: Month
@@ -52,6 +60,7 @@ class PreliminaryComparison(BaseModel):
     observation_cutoff: date | None = None
     exclusion_reasons: dict[str, int] = Field(default_factory=dict)
     link_evidence: HeadlineLinkEvidence | None = None
+    jevons: JevonsComparison | None = None
 
 
 class ComparisonArtifact(PreliminaryComparison):

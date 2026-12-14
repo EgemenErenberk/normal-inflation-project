@@ -348,6 +348,9 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
             raise ValueError("Preview activation requires the active export and its engine state")
         active, active_archive = prepared(active_export, active_state, legacy=True)
         candidate, candidate_archive = prepared(next_export, next_state)
+        if (previous and candidate.observation_cutoff == as_of
+                and active == candidate.model_copy(update={"exported_at": active.exported_at})):
+            return dict(old, version=previous.name, reused=True)
         current = pd.Period(max(row.current for row in active.comparisons), freq="M")
         if len(candidate.comparisons) != 1:
             raise ValueError("Preview activation requires one candidate comparison")

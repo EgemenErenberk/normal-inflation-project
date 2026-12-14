@@ -17,6 +17,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 
 from ..engine.publication_metadata import GROUPS
+from .jevons_headline import recover_comparison
 from .category_inflation import CategoryPeriodDetail
 from .incremental_index import exclusive, sync_dir
 from .preliminary_export import DashboardExport, Identifier, ValidatedIndex
@@ -118,7 +119,7 @@ class PeriodResult(BaseModel):
 
 def result_digest(headline, categories, indices, provenance, review):
     payload = {"headline": headline.model_dump(
-                   mode="json", exclude={"link_evidence"} if headline.link_evidence is None else None),
+                   mode="json", exclude={name for name in ("link_evidence", "jevons") if getattr(headline, name) is None}),
                "categories": {code: row.model_dump(mode="json") for code, row in categories.items()},
                "indices": {code: row.model_dump(mode="json", exclude_none=True) for code, row in indices.items()},
                "provenance": provenance.model_dump(
@@ -128,6 +129,18 @@ def result_digest(headline, categories, indices, provenance, review):
         payload["index_review"] = review.model_dump(
             mode="json", exclude={"chain_bases"} if not review.chain_bases else None)
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def enrichment_baseline(record):
+    if record.headline.jevons is None or not record.superseded:
+        return None
+    revision = record.revision
+    original = record.superseded[-1]
+    if original.provenance.calculated_at != revision.provenance.calculated_at:
+        return None
+    projected = result_digest(record.headline.model_copy(update={"jevons": None}), record.categories,
+                              record.indices, revision.provenance, revision.index_review)
+    return original if original.digest == projected else None
 
 
 @lru_cache(maxsize=2)
@@ -198,6 +211,11 @@ def imported_records(source: DashboardExport, index_review=None, *, export_sha25
             raise ValueError(f"Invalid comparison for {month}")
         inputs = dict(headline=headline, categories={code: rows[headline.current] for code, rows in categories.items()},
                       indices=source.validated_indices.get(headline.current, {}))
+        if headline.jevons and headline.jevons.monthly_pct is not None and headline.link_evidence is not None:
+            verified = recover_comparison(headline, inputs["categories"])
+            if (verified is None or not math.isclose(headline.jevons.monthly_pct, verified.monthly_pct, abs_tol=1e-10)
+                    or headline.jevons.link_evidence != verified.link_evidence):
+                raise ValueError(f"Jevons comparison fails category or link reconciliation for {month}")
         provenance = Provenance.model_validate(dict(
             provenance_fields, headline_method=headline.method,
             export_sha256=export_sha256 if headline.link_evidence else None,
@@ -230,8 +248,8 @@ def index_identity(index):
 
 def link_token(record, series):
     row = record.headline if series == "headline" else record.categories[series]
-    payload = [row.model_dump(mode="json", exclude={"link_evidence"}
-                              if series == "headline" and row.link_evidence is None else None),
+    payload = [row.model_dump(mode="json", exclude={"jevons"} | (
+                              {"link_evidence"} if series == "headline" and row.link_evidence is None else set())),
                record.revision.provenance.model_dump(mode="json", exclude={"export_sha256"}),
                record.indices[series].model_dump(mode="json")]
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -275,7 +293,7 @@ def verified_chain(records, end, series):
     return False
 
 
-def import_export(source_path, history_path, *, review_path=None, initialize=False):
+def import_export(source_path, history_path, *, review_path=None, initialize=False, enrich_jevons=False):
     source_path, history_path = source_path.resolve(), history_path.resolve()
     if source_path == history_path:
         raise ValueError("History must be separate from the dashboard export")
@@ -302,12 +320,20 @@ def import_export(source_path, history_path, *, review_path=None, initialize=Fal
                 if previous.revision.digest == record.revision.digest:
                     continue
                 old, new = previous.revision.provenance, record.revision.provenance
-                if (new.calculated_at <= old.calculated_at or new.observation_cutoff < old.observation_cutoff
+                enrichment = (enrich_jevons and previous.headline.jevons is None and record.headline.jevons is not None
+                              and record.headline.jevons.monthly_pct is not None
+                              and result_digest(record.headline.model_copy(update={"jevons": None}), record.categories,
+                                                record.indices, new, record.revision.index_review) == previous.revision.digest)
+                if enrichment and recover_comparison(previous.headline, previous.categories) != record.headline.jevons:
+                    raise ValueError(f"Jevons enrichment does not match accepted source evidence for {month}")
+                if not enrichment and (new.calculated_at <= old.calculated_at or new.observation_cutoff < old.observation_cutoff
                         or (previous.headline.observed_through and (
                             not record.headline.observed_through
                             or record.headline.observed_through < previous.headline.observed_through))
                         or previous.headline.status == "provisional" and record.headline.status == "partial_window"
-                        or previous.headline.monthly_pct is not None and record.headline.monthly_pct is None):
+                        or previous.headline.monthly_pct is not None and record.headline.monthly_pct is None
+                        or (previous.headline.jevons and previous.headline.jevons.monthly_pct is not None
+                            and (not record.headline.jevons or record.headline.jevons.monthly_pct is None))):
                     raise ValueError(f"Stale, conflicting or weaker revision for {month}")
                 if (GUARANTEE_RANK[new.archive_guarantee] < GUARANTEE_RANK[old.archive_guarantee]
                         or previous.indices.keys() - record.indices.keys()
@@ -400,8 +426,10 @@ def main():
     parser.add_argument("--history", type=Path, required=True)
     parser.add_argument("--index-review", type=Path)
     parser.add_argument("--initialize", action="store_true", help="Allow first creation of a missing history file")
+    parser.add_argument("--enrich-jevons", action="store_true", help="Allow verified Jevons-only enrichment at the same calculation time")
     args = parser.parse_args()
-    print(json.dumps(import_export(args.export, args.history, review_path=args.index_review, initialize=args.initialize)))
+    print(json.dumps(import_export(args.export, args.history, review_path=args.index_review, initialize=args.initialize,
+                                   enrich_jevons=args.enrich_jevons)))
 
 
 if __name__ == "__main__":

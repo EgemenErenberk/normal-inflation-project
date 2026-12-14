@@ -20,8 +20,10 @@ from ..schemas import (
     RetailerOut,
 )
 from ..services import category_inflation, market_data, preliminary_export, preliminary_history, preliminary_inflation
+from ..services.preliminary_index_policy import (
+    HeadlineLevel, HeadlineSeriesPoint, ResearchMonth, headline_level, headline_levels, read_policy, research_months,
+)
 from ..services.preliminary_rollover import activation_paths
-from ..services.preliminary_index_policy import HeadlineLevel, HeadlineSeriesPoint, headline_level, headline_levels, read_policy
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -116,11 +118,16 @@ def read_history_revisions(start: str, end: str, response: Response):
             if str(first)[:7] <= month <= str(last)[:7]]
 
 
-def approved_headline_policy():
-    if not settings.PRELIMINARY_HEADLINE_POLICY_PATH:
+def approved_headline_policy(method="root_mean_square"):
+    path = (settings.PRELIMINARY_JEVONS_POLICY_PATH if method == "jevons"
+            else settings.PRELIMINARY_HEADLINE_POLICY_PATH)
+    if not path:
         return None, None
     try:
-        return read_policy(settings.PRELIMINARY_HEADLINE_POLICY_PATH)
+        policy, digest = read_policy(path)
+        if policy.method != method:
+            raise ValueError("Headline policy method differs from the configured series")
+        return policy, digest
     except (OSError, ValueError) as error:
         raise HTTPException(503, "Onaylı öncü endeks yöntemi okunamadı.") from error
 
@@ -140,9 +147,25 @@ def read_headline_series(start: str, end: str, response: Response):
     return headline_levels(history, pd.period_range(first, last, freq="M"), *policy)
 
 
+@router.get("/preview/history/research-series", response_model=list[ResearchMonth], tags=["preview"])
+def read_research_series(start: str, end: str, response: Response):
+    """Read independently validated Jevons and RMS monthly results and index levels."""
+    first, last, _ = category_time_window(start, end, None)
+    history, _ = dashboard_history(response)
+    policies, unreadable = [], []
+    for method in ("jevons", "root_mean_square"):
+        try:
+            policies.append(approved_headline_policy(method))
+        except HTTPException:
+            policies.append((None, None))
+            unreadable.append(method)
+    return research_months(history, pd.period_range(first, last, freq="M"), *policies, unreadable=unreadable)
+
+
 @router.get("/preview/history/period", response_model=preliminary_history.PeriodResult, tags=["preview"])
 def read_history_period(end: str, response: Response, months: int = 1,
-                        series: str = Query(default="headline", pattern=r"^(headline|0[1-9]|1[0-3])$")):
+                        series: str = Query(default="headline", pattern=r"^(headline|0[1-9]|1[0-3])$"),
+                        method: str = Query(default="root_mean_square", pattern=r"^(jevons|root_mean_square)$")):
     _, last, _ = category_time_window(end, end, None)
     if months not in preliminary_history.WINDOWS:
         raise HTTPException(422, "Desteklenmeyen dönem uzunluğu.")
@@ -155,6 +178,20 @@ def read_history_period(end: str, response: Response, months: int = 1,
         except ValueError as error:
             raise HTTPException(503, "Öncü pano çıktısı dönem hesabı için doğrulanamadı.") from error
     result = preliminary_history.period_result(history, last, months, series)
+    if method == "jevons" and series == "headline":
+        if months == 1:
+            record = history.months.get(result.end) if history else None
+            rate = record.headline.jevons.monthly_pct if record and record.headline.jevons else None
+            return result.model_copy(update={"monthly_or_cumulative_pct": rate,
+                                             "status": result.status if rate is not None else "unavailable",
+                                             "reason": None if rate is not None else "no_comparable_items"})
+        start, finish = headline_levels(history, (result.start, result.end), *approved_headline_policy("jevons"))
+        if start.status == finish.status == "accepted_closed":
+            return result.model_copy(update={"monthly_or_cumulative_pct": 100 * (finish.level / start.level - 1),
+                                             "status": "provisional", "reason": None, "missing_months": []})
+        return result.model_copy(update={"monthly_or_cumulative_pct": None,
+                                         "status": "partial_window" if finish.status == "provisional" else "unavailable",
+                                         "reason": "partial_window" if finish.status == "provisional" else "no_validated_index"})
     if series == "headline" and months > 1 and settings.PRELIMINARY_HEADLINE_POLICY_PATH:
         policy = approved_headline_policy()
         start, finish = headline_levels(history, (result.start, result.end), *policy)
