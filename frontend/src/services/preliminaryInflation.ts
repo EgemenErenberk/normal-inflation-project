@@ -2,11 +2,14 @@ import type { DateRange } from '@/types'
 import { apiGet } from './apiClient'
 import { env } from '@/config/env'
 
+export type ResearchMethod = 'jevons' | 'root_mean_square'
+
 export interface PreliminaryComparison {
   previous: string
   current: string
   status: 'provisional' | 'partial_window' | 'no_comparable_items' | 'unavailable'
   monthly_pct: number | null
+  jevons?: { monthly_pct: number | null; unavailable_reason: string | null } | null
   method: 'root_mean_square' | null
   common_coverage_pct: number | null
   common_items: number | null
@@ -46,7 +49,7 @@ export const getPreviewHistoryMeta = () => apiGet<{
   history_status: 'current' | 'stale'
 } | null>('/preview/history/meta')
 
-export const getPreviewPeriod = (end: string, months: number, series = 'headline') => apiGet<{
+export const getPreviewPeriod = (end: string, months: number, series = 'headline', method?: ResearchMethod) => apiGet<{
   start: string
   end: string
   months: number
@@ -55,7 +58,7 @@ export const getPreviewPeriod = (end: string, months: number, series = 'headline
   reason: string | null
   missing_months: string[]
   incomplete_window: boolean
-}>('/preview/history/period', { end, months, series })
+}>('/preview/history/period', { end, months, series, method })
 
 export interface HeadlineSeriesPoint {
   period: string
@@ -68,5 +71,14 @@ export interface HeadlineSeriesPoint {
   observation_cutoff: string | null
 }
 
-export const getHeadlineSeries = ({ start, end }: DateRange) =>
-  apiGet<HeadlineSeriesPoint[]>('/preview/history/headline-series', { start, end })
+export interface ResearchIndicator extends HeadlineSeriesPoint {
+  method: ResearchMethod
+  role: 'primary' | 'alternative'
+  monthly_pct: number | null
+  observation_status: 'closed' | 'open' | 'unknown'
+}
+
+export const getResearchSeries = ({ start, end }: DateRange) =>
+  apiGet<{ period: string; primary: ResearchIndicator; alternative: ResearchIndicator }[]>(
+    '/preview/history/research-series', { start, end },
+  )

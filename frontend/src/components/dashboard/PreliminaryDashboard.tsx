@@ -20,6 +20,7 @@ export function PreliminaryDashboard() {
 
 function PreviewComparisons({ range }: { range: DateRange }) {
   const [month, setMonth] = useState<string>()
+  const [showRmsHistory, setShowRmsHistory] = useState(false)
   const { meta } = useDateRange()
   const { data: history } = useSWR('preview-history-meta', getPreviewHistoryMeta)
   const { data, error, mutate } = useSWR(['preview-comparisons', range.start, range.end],
@@ -32,15 +33,18 @@ function PreviewComparisons({ range }: { range: DateRange }) {
     <Card className="p-5">
       <p>Seçilen aralıkta öncü aylık sonuç yok.</p>
       {latest && <p className="text-xs text-muted">
-        Son öncü aylık değişim · {formatPeriod(latest.current, 'long')} · {rate(latest.monthly_pct)}
+        Son öncü aylık değişim · Jevons · {formatPeriod(latest.current, 'long')} · {rate(latest.jevons?.monthly_pct)}
       </p>}
     </Card>
     <ResearchIndexPanel range={range} />
   </section>
   const cards = [
-    { label: 'Öncü aylık değişim', value: rate(current.monthly_pct),
-      detail: `${formatPeriod(current.current, 'long')} · ${previewStatus(current.status)}` },
-    { label: 'Önceki aylık değişim', value: rate(previous?.monthly_pct), detail: formatPeriod(current.previous, 'long') },
+    { label: 'Öncü aylık değişim · Jevons', value: rate(current.jevons?.monthly_pct),
+      detail: `${formatPeriod(current.current, 'long')} · ${current.jevons?.monthly_pct == null
+        ? 'Uzlaştırılmış Jevons sonucu bulunmuyor' : previewStatus(current.status, current.engine_month_complete)}` },
+    { label: 'Alternatif tahmin · RMS', value: rate(current.monthly_pct),
+      detail: `${formatPeriod(current.current, 'long')} · Deneysel gösterge` },
+    { label: 'Önceki aylık değişim · Jevons', value: rate(previous?.jevons?.monthly_pct), detail: formatPeriod(current.previous, 'long') },
     { label: 'Ortak TÜİK ağırlık kapsamı', value: formatPercent(current.common_coverage_pct) },
     { label: 'Takip edilen ürün serisi', value: formatNumber(current.tracked_product_series) },
     { label: 'Sepete giren / dışarıda kalan kalem', value: `${formatNumber(current.common_items)} / ${formatNumber(current.excluded_items)}` },
@@ -71,9 +75,9 @@ function PreviewComparisons({ range }: { range: DateRange }) {
       </div>)}
     </dl>
     {latest && current.current !== latest.current && <p className="text-xs text-muted">
-      Son öncü aylık değişim · {formatPeriod(latest.current, 'long')} · {rate(latest.monthly_pct)}
+      Son öncü aylık değişim · Jevons · {formatPeriod(latest.current, 'long')} · {rate(latest.jevons?.monthly_pct)}
     </p>}
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {cards.map(({ label, value, detail }) => <Card key={label} className="p-5">
         <h3 className="text-xs text-muted">{label}</h3>
         <p className="num mt-2 text-2xl font-semibold text-navy">{value}</p>
@@ -83,13 +87,18 @@ function PreviewComparisons({ range }: { range: DateRange }) {
     <PreliminaryCoverageDetails comparison={current} />
     <ResearchIndexPanel range={range} month={current.current} />
     <Card>
-      <CardHeader title="Öncü aylık değişim karşılaştırması"
+      <CardHeader title={showRmsHistory ? 'Alternatif aylık değişim · RMS' : 'Öncü aylık değişim · Jevons'}
         description="Her ay kendi ortak sepetiyle hesaplanır. Ay içi sonuçlar geçicidir." />
+      <label className="px-4 text-xs text-muted">
+        <input type="checkbox" checked={showRmsHistory} onChange={(event) => setShowRmsHistory(event.target.checked)} />
+        {' '}Deneysel RMS geçmişini göster
+      </label>
       <div className="p-3">
         <InflationTrendChart data={data.map((row) => ({
-          period: row.current, monthly: row.monthly_pct, index: null, annual: null,
+          period: row.current, monthly: (showRmsHistory ? row.monthly_pct : row.jevons?.monthly_pct) ?? null,
+          index: null, annual: null,
         }))} metric="monthly" height={240}
-          comparisonStatus={Object.fromEntries(data.map((row) => [row.current, previewStatus(row.status)]))} />
+          comparisonStatus={Object.fromEntries(data.map((row) => [row.current, previewStatus(row.status, row.engine_month_complete)]))} />
       </div>
     </Card>
   </section>

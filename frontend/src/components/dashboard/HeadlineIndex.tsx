@@ -3,9 +3,9 @@ import { headlineLevelLabel, headlineLevelReason } from '@/services/previewPrese
 import { formatDate, formatNumber, formatPercent, formatPeriod } from '@/lib/format'
 import { Card } from '@/components/ui/Card'
 
-export function HeadlineIndex({ month, data }: { month: string; data?: HeadlineSeriesPoint }) {
+export function HeadlineIndex({ month, data, methodLabel }: { month: string; data?: HeadlineSeriesPoint; methodLabel: string }) {
   return <Card className="space-y-1 p-4">
-    <h3 className="text-xs font-medium text-navy">Öncü araştırma endeksi</h3>
+    <h3 className="text-xs font-medium text-navy">Araştırma endeksi · {methodLabel}</h3>
     <p className="text-xs text-muted">{formatPeriod(month, 'long')}</p>
     <p className="num text-xl font-semibold text-navy">{formatNumber(data?.level, 2)}</p>
     {data?.level == null

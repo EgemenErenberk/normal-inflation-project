@@ -2,14 +2,17 @@ import useSWR from 'swr'
 import type { DateRange } from '@/types'
 import { formatPeriod, formatSignedPercent } from '@/lib/format'
 import { getPreviewPeriod } from '@/services/preliminaryInflation'
+import type { ResearchMethod } from '@/services/preliminaryInflation'
 import { periodReason, previewPeriodMonths } from '@/services/previewPeriods'
 import { Card } from '@/components/ui/Card'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 
-export function PeriodInflation({ range, series = 'headline' }: { range: DateRange; series?: string }) {
+export function PeriodInflation({ range, series = 'headline', method }: {
+  range: DateRange; series?: string; method?: ResearchMethod
+}) {
   const months = previewPeriodMonths(range.preset)
-  const { data, error, mutate } = useSWR(['preview-period', range.end, months, series],
-    () => getPreviewPeriod(range.end, months, series))
+  const { data, error, mutate } = useSWR(['preview-period', range.end, months, series, method],
+    () => getPreviewPeriod(range.end, months, series, method))
   if (error) return <ErrorState error={error} onRetry={() => void mutate()} />
   if (!data) return <Skeleton className="h-20" />
   const value = data.monthly_or_cumulative_pct

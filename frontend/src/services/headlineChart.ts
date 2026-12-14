@@ -1,5 +1,11 @@
 import type { HeadlineSeriesPoint } from './preliminaryInflation'
 
+export function selectResearchSeries<T extends HeadlineSeriesPoint>(
+  months: { primary: T; alternative: T }[], role: 'primary' | 'alternative',
+) {
+  return months.map((month) => month[role])
+}
+
 function nextMonth(period: string) {
   const [year, month] = period.split('-').map(Number)
   return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`

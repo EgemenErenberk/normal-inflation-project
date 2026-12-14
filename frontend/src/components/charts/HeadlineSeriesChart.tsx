@@ -5,7 +5,7 @@ import { headlineChartData } from '@/services/headlineChart'
 import { headlineLevelLabel, headlineLevelReason } from '@/services/previewPresentation'
 import { CHART_COLORS, ChartLegend, ChartTooltip, axisTickStyle } from './ChartTooltip'
 
-export function HeadlineSeriesChart({ points }: { points: HeadlineSeriesPoint[] }) {
+export function HeadlineSeriesChart({ points, methodLabel }: { points: HeadlineSeriesPoint[]; methodLabel: string }) {
   const data = headlineChartData(points)
   return <div className="space-y-3">
     <ChartLegend items={[
@@ -23,7 +23,7 @@ export function HeadlineSeriesChart({ points }: { points: HeadlineSeriesPoint[] 
           <Tooltip filterNull={false} content={({ active, label }) => {
             const point = points.find((row) => row.period === label)
             if (!point) return null
-            return <ChartTooltip active={active} title={formatPeriod(point.period, 'long')}
+            return <ChartTooltip active={active} title={`${formatPeriod(point.period, 'long')} · ${methodLabel}`}
               rows={[
                 { label: 'Endeks seviyesi', value: formatNumber(point.level, 2), color: CHART_COLORS.navy },
                 { label: 'Ortak kapsam', value: formatPercent(point.coverage_pct), color: CHART_COLORS.muted },

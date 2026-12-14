@@ -192,7 +192,7 @@ function CategoryDetails({ code, range, month }: { code: string; range: DateRang
         </dl>
         {row.source_failures.length > 0 && <p className="mt-3 text-xs text-muted">Sorgu hatası bulunan kaynak grupları {row.source_failures.join(', ')}.</p>}
         {row.annual_inflation == null && <p className="mt-3 text-xs text-muted">Yıllık değişim için 12 aylık kesintisiz endeks bağlantısı gerekiyor.</p>}
-        {row.contribution_method === 'root_mean_square' && <p className="mt-2 text-xs text-muted">Genel sonuca katkı, Genel Bakış’taki kareli ortalama hesabından gelir. Kategori aylık değişiminde Jevons kullanılır.</p>}
+        {row.contribution_method === 'root_mean_square' && <p className="mt-2 text-xs text-muted">Bu tarihsel katkı kaydı deneysel RMS göstergesine aittir. Kategori aylık değişimi Jevons ile hesaplanır.</p>}
       </Card>
       <History key={code} categories={[data]} detail />
       {row.subcategories.length > 0 && <Card className="p-4">

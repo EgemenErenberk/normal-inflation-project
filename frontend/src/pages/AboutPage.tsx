@@ -19,8 +19,16 @@ const SECTIONS = [
 
 const CALCULATION = [
   {
-    title: 'Öncü aylık değişim',
-    body: 'Ardışık iki ayda eşleşen ürün serilerinin fiyat oranları, gözlem ve uç değer kontrollerinden geçirilir. Her COICOP kalemi için oranların kareleri ortalanır ve karekökü alınır. Kalem değişimleri TÜİK sepet ağırlıklarıyla birleştirilir ve ortak kalemlerin toplam ağırlığına bölünür. Genel Bakış’ta geçici sonuçla birlikte ortak ağırlık kapsamı ve kalem sayısı gösterilir.',
+    title: 'Birincil yöntem · Jevons',
+    body: 'Ardışık aylarda eşleşen ürünlerin fiyat oranları gözlem ve uç değer kontrollerinden geçirilir. Bir COICOP kaleminde pozitif oranların logaritmalarının ortalaması alınır, ardından üstel dönüşüm uygulanır. Kalem değişimleri TÜİK ağırlıklarıyla birleştirilir. Genel sonuç kategori sonuçlarıyla uzlaştırılır. Ortak kapsam, uygun kalemlerin ağırlık toplamının tam sepet ağırlığına oranıdır.',
+  },
+  {
+    title: 'Deneysel yöntem · RMS',
+    body: 'RMS, aynı eşleşmelerden gelen fiyat oranlarının karelerini ortalar ve karekökünü alır. Büyük fiyat artışlarına daha duyarlıdır. Kategoriler Jevons ile hesaplandığı için RMS genel tahmini onlardan türetilmez. TÜİK sonucuna yakınlık tek başına yöntem kalitesini göstermez.',
+  },
+  {
+    title: 'Araştırma endeksleri',
+    body: 'Her yöntem kendi onaylı aylık oranlarını Ekim 2026 = 100 bazına zincirler. Sepet kapsamı açıklanır. Ay içi endeks seviyeleri geçicidir ve sonraki aya dayanak oluşturmaz. Bu göstergeler bağımsız araştırma tahminleridir.',
   },
   {
     title: 'Tam sepet endeksi',

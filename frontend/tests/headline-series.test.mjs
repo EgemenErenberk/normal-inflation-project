@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { headlineChartData } from '../src/services/headlineChart.ts'
+import { headlineChartData, selectResearchSeries } from '../src/services/headlineChart.ts'
 import { previewChartStart } from '../src/services/previewPeriods.ts'
 
 const row = (period, status, level, reason = null) => ({
@@ -31,4 +31,13 @@ test('gaps never seed a dashed connector and reasons and null levels are retaine
 test('the requested chart start reflects the shared dashboard period filter', () => {
   assert.deepEqual(['3M', '6M', '1Y', '2Y', '3Y'].map((preset) => previewChartStart('2026-12', preset)),
     ['2026-10', '2026-07', '2026-01', '2025-01', '2024-01'])
+})
+
+test('method switching never fills a missing Jevons point with RMS', () => {
+  const months = [
+    { primary: row('2026-10', 'accepted_closed', 100), alternative: row('2026-10', 'accepted_closed', 100) },
+    { primary: row('2026-11', 'unavailable', null), alternative: row('2026-11', 'accepted_closed', 101) },
+  ]
+  assert.deepEqual(headlineChartData(selectResearchSeries(months, 'primary')).map((point) => point.closed), [100, null])
+  assert.deepEqual(headlineChartData(selectResearchSeries(months, 'alternative')).map((point) => point.closed), [100, 101])
 })

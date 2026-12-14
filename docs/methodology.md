@@ -25,3 +25,5 @@ Exact normalized duplicates are collapsed. When observations with the same produ
 ## Backend adapter
 
 The PostgreSQL adapter uses daily observations from the same raw tables used by the product history service. It requires one supported two-digit category and uses a bounded period. Product keys are qualified with their PostgreSQL schema. The adapter preserves an existing product COICOP code and falls back to the requested main group when the source has no code. It assumes listing prices are TRY per pack and divides by the declared quantity before physical unit conversion. Rows with missing pack metadata are excluded and reported. Confirm the price basis, currency assumption and pack coverage against the live extract before using results.
+
+The earlier D-06 note describes the full-basket prototype. The separate [research indicators and deployment guide](dual-method-inflation.md) documents policy-gated common-basket research levels and the independent Jevons and experimental RMS series.
