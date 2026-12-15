@@ -167,7 +167,7 @@ def bootstrap_inputs(directory, window, sources, batch_rows):
 
 def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None, timeout=30, batch_rows=8192,
            disk_mib=1536, scratch_mib=768, min_free_mib=256, keep=2, confirm_bootstrap_origin=False,
-           rebaseline_metadata=False, recovery_evidence=None, protected=()):
+           rebaseline_metadata=False, recovery_evidence=None, protected=(), rollover_seed=None):
     if mode == "exact":
         raise ValueError("Exact incremental extraction is disabled: no verified commit-ordered changes, deletes and metadata history")
     if (mode not in {"full", "recent", "bootstrap", "change-aware"} or not sources or sources - SUPPORTED
@@ -180,6 +180,8 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
         raise ValueError("Metadata rebaseline applies only to change-aware mode")
     if recovery_evidence is not None and mode != "change-aware":
         raise ValueError("Ingestion recovery evidence applies only to change-aware mode")
+    if rollover_seed is not None and mode != "change-aware":
+        raise ValueError("Rollover seed requires change-aware mode")
     recoveries = ingestion_recovery.parse(recovery_evidence) if recovery_evidence is not None else []
     if confirm_bootstrap_origin and mode != "bootstrap":
         raise ValueError("Origin attestation applies only to bootstrap")
@@ -192,7 +194,7 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
         try:
             return _update(root, active_window, sources, mode, recent_days, bootstrap, timeout,
                            batch_rows, DiskBudget(root, disk_mib * MIB, min_free_mib * MIB), scratch_mib, keep,
-                           confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected)
+                           confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected, rollover_seed)
         except (Exception, KeyboardInterrupt):
             if mode == "change-aware":
                 cleanup_unsealed_metadata(root / "archive" / ".work")
@@ -210,12 +212,17 @@ def cleanup_unsealed_metadata(work):
 
 
 def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_rows, disk, scratch_mib, keep,
-            confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected=()):
+            confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected=(), rollover_seed=None):
     start, cpu, started = time.perf_counter(), time.process_time(), stamp()
     archive = root / "archive"
     versions = archive / "versions"
     versions.mkdir(parents=True, exist_ok=True)
     previous = resolve_version(archive) if (archive / "current.json").is_file() else None
+    seeded = previous is None and rollover_seed is not None
+    if seeded:
+        previous = rollover_seed.resolve()
+        if previous.stat().st_dev != versions.stat().st_dev:
+            raise ValueError("Rollover archive seed requires a shared filesystem")
     try:
         prior = validate(previous) if previous else None
     except (OSError, ValueError, KeyError):
@@ -224,7 +231,11 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         log("archive_full_recovery", previous_version=previous.name)
         prior = None
     config = engine.configuration(window["base"])
-    if prior and (prior["window"]["base"] != window["base"] or prior["window"]["until"] > window["until"]
+    if seeded and (prior["guarantee"] != CHANGE_AWARE or prior["window"]["from"] > window["from"]
+                   or prior["window"]["until"] < window["from"]
+                   or pd.Period(prior["window"]["base"], freq="M") >= pd.Period(window["base"], freq="M")):
+        raise ValueError("Rollover seed lacks compatible committed overlap")
+    if prior and ((not seeded and prior["window"]["base"] != window["base"]) or prior["window"]["until"] > window["until"]
                   or prior["sources"].keys() != sources):
         raise ValueError("Archive window or source scope conflicts with current generation")
     if mode == "recent" and not prior:
@@ -252,6 +263,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         identity["rebaseline_metadata"] = rebaseline_metadata
         if recoveries:
             identity["recovery_evidence"] = recoveries
+        if seeded:
+            identity["rollover_seed"] = str(previous)
     plan = work / "plan.json"
     old_plan = read_json(plan) if plan.is_file() else {}
     sealed_plan = (work / "fresh.json").is_file()
@@ -300,7 +313,10 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         baseline = previous / "ingestion.sqlite" if prior and prior["guarantee"] == CHANGE_AWARE else None
         if baseline:
             saved = prior["ingestion_metadata"]
-            if not endpoint or prior["endpoint"] != endpoint or not compatible_archive_config(prior["configuration"], config) or (
+            saved_config = prior["configuration"]
+            if seeded:
+                saved_config = saved_config | {"settings": saved_config["settings"] | {"reference": window["base"]}}
+            if not endpoint or prior["endpoint"] != endpoint or not compatible_archive_config(saved_config, config) or (
                     saved.get("category_schema_map") != scope_mapping(sources)):
                 raise ValueError("Change-aware baseline endpoint, mapping or configuration differs")
             compatible = (saved["format"] == ingestion_metadata.FORMAT and saved.get("input_contract") in
@@ -401,6 +417,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         engine.checkpoint(seal_path, {"sources": report, "files": inventory(fresh), "monthly_fingerprints": monthly})
     extracted = time.perf_counter()
     prior_parts = daily_parts(previous / "inputs") if prior else {}
+    if seeded:
+        prior_parts = {key: files for key, files in prior_parts.items() if key[1] >= window["from"]}
     prior_hashes = prior["partitions"] if prior else {}
     fresh_parts = daily_parts(fresh)
     fresh_hashes = engine.fingerprints(fresh_parts, batch_rows)
@@ -638,6 +656,7 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--keep", type=int, default=2)
     parser.add_argument("--protect-version", action="append", default=[])
+    parser.add_argument("--rollover-seed", type=Path)
     args = parser.parse_args()
     if args.state.resolve().is_relative_to(engine.REPO):
         parser.error("--state must be outside the checkout")
@@ -652,7 +671,7 @@ def main():
                         min_free_mib=args.min_free_mib, keep=args.keep, confirm_bootstrap_origin=args.confirm_bootstrap_origin,
                         rebaseline_metadata=args.rebaseline_metadata,
                         recovery_evidence=read_json(args.recovery_evidence) if args.recovery_evidence else None,
-                        protected=set(args.protect_version))
+                        protected=set(args.protect_version), rollover_seed=args.rollover_seed)
     elif args.action in {"rollback", "gc"}:
         if args.action == "rollback" and not args.version:
             parser.error("rollback requires --version")

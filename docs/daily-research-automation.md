@@ -8,6 +8,12 @@ Bu akış mevcut change-aware arşiv ve engine sürümü gerektirir. Postgres ba
 
 ## Upstream sözleşmesi
 
+INFLATION_READINESS_MODE=database-only ile otomasyon manifest olmadan çalışır. Varsayılan manifest modu mevcut upstream sözleşmesini kullanır.
+
+Database-only modunda dört şemanın ingestion kayıtları ve dosya tarihleri salt okunur sorgulanır. Önceki gün 23.30 UTC ve mevcut gün 06.30 UTC döngülerinin başarılı tamamlanması gerekir. Başarılı sıfır dosyalı run mevcut dosya kataloğunu kullanabilir. Cutoff dört son dosya tarihinin minimumudur. Katalog tamamlanması ve tam veri kapsamı doğrulanamaz. Bu durum günlük logda ve research generation içindeki rollover.json dosyasının readiness alanında belirtilir. Aktif cutoff gerilemez.
+
+Motor çalışmadan önce ve yayın öncesinde aynı committed arşivin ingestion metadata snapshot’ı canlı katalogla birebir karşılaştırılır. Run kimlikleri, run metadata’sı ve son dosya tarihleri yeniden kontrol edilir. s201 run 28 dahil mevcut recovery denetimleri uygulanır. Ek metadata okumaları süreyi uzatabilir. FDW genelinde tek snapshot garantisi yoktur. Son okuma ile işaretçinin değişmesi arasındaki kısa pencerede eşzamanlı yazım riski vardır.
+
 Upstream koordinatörü dört şemada önceki gün 23.30 UTC ve yayın günü 06.30 UTC ingestion döngüleri, dosya keşfi ve commit sonrası katalog güncellemeleri tamamlanınca manifesti atomik olarak üretir. Planlı sıfır dosyalı işler için de başarılı run kaydı gerekir. Loader’ın success kaydı dosya keşfinin ve tarih kapsamının tamamlandığını tek başına ispatlamaz. Manifesti güvenilen upstream hesabı geçici dosyaya yazıp rename ile etkinleştirir ve pipeline hesabına salt okunur erişim verir. Canlı manifest üretimi henüz doğrulanmadı.
 
 Format 1 alanları şunlardır.
@@ -36,10 +42,16 @@ INFLATION_RESEARCH_ROOT=/home/USER/inflation-runtime/research-daily
 INFLATION_ACTIVE_STATE=/home/USER/inflation-runtime/phase47-isolated/production-state
 INFLATION_ACTIVE_EXPORT=/home/USER/inflation-runtime/dual-method-review/jevons-export.json
 INFLATION_ACTIVE_HISTORY=/home/USER/inflation-runtime/dual-method-review/history.json
-INFLATION_READINESS_MANIFEST=/path/to/upstream/daily-catalog-ready.json
+INFLATION_READINESS_MODE=database-only
+# Yalnız INFLATION_READINESS_MODE=manifest için:
+# INFLATION_READINESS_MANIFEST=/path/to/upstream/daily-catalog-ready.json
 PRELIMINARY_HEADLINE_POLICY_PATH=/path/to/existing-rms-policy.json
 PRELIMINARY_JEVONS_POLICY_PATH=/path/to/existing-jevons-policy.json
 INFLATION_BASE=2026-11
+# Operatörün doğruladığı tablolar YYYY_weights.csv adıyla bu dizine konur
+INFLATION_WEIGHTS_DIR=/path/to/verified/weights
+# İsteğe bağlı. Eksik yıl için yalnız aylık araştırma tahminini açar
+INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW=0
 INFLATION_MIN_FREE_MIB=256
 INFLATION_ARCHIVE_DISK_MIB=1792
 INFLATION_ENGINE_DISK_MIB=2304
@@ -50,7 +62,7 @@ INFLATION_READINESS_ATTEMPTS=6
 INFLATION_READINESS_DELAY=300
 ```
 
-İlk yayına kadar backend mevcut export ve history’yi kullanır. Başarılı atomik bootstrap sonrasında dashboard API için PRELIMINARY_ROLLOVER_ROOT yeni research root’a yöneltilir. Aynı RMS/Jevons politika yollarını koruyun. Service 300 MiB RAM, 0 swap ve %50 CPU ile sınırlıdır. 07.00 UTC Türkiye’de 10.00’dur. Readiness için varsayılan beş aralıkla en fazla 25 dakika beklenir, DB statement timeout ayrıca uygulanır.
+İlk yayına kadar backend mevcut export ve history’yi kullanır. Başarılı atomik bootstrap sonrasında dashboard API için PRELIMINARY_ROLLOVER_ROOT yeni research root’a yöneltilir. Aynı RMS/Jevons politika yollarını koruyun. Service 300 MiB RAM, 0 swap ve %50 CPU ile sınırlıdır. 08.00 UTC Türkiye’de 11.00’dir. Ek süre katalog işlemlerine zaman tanır. Katalog tamamlanması saatin ilerlemesiyle doğrulanmış sayılmaz. Readiness için varsayılan beş aralıkla en fazla 25 dakika beklenir, DB statement timeout ayrıca uygulanır.
 
 ## Kurulum ve doğrulama
 
@@ -62,7 +74,7 @@ git status --short
 git rev-parse HEAD
 df -h ~/inflation-runtime
 bash -n deploy/run-inflation-publication.sh
-systemd-analyze calendar '*-*-* 07:00:00 UTC'
+systemd-analyze calendar '*-*-* 08:00:00 UTC'
 install -d -m 700 ~/.config/systemd/user
 install -m 644 deploy/systemd/inflation-research.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
@@ -77,7 +89,13 @@ Başarılı deneme sonrasında yeni current.json’ın tek generation’a işare
 
 ## Ay değişimi, durdurma ve geri dönüş
 
-Ay değişiminde kapalı aya ait doğrulanmış, committed export ve state ayrı girdiler olmalıdır. Mevcut rollover planı kapanış bekleme süresine ulaşmadan veya kapanış kanıtı doğrulanmadan iş durur. Aynı ağırlık yılı içindeki onaylı geçişte next state/bazı, INFLATION_CLOSING_EXPORT ve INFLATION_CLOSING_STATE ile gerekirse mevcut INFLATION_DRIFT_REVIEW belgesini ayarlayın. Pipeline mevcut activate mekanizmasını çağırır. Kapalı ayı değiştiren günlük aday otomatik onaylanmaz. Aralık–Ocak geçişinde 2027 dosyası açıkça gerekli olsa da dosya tek başına yetmez. Mevcut zincir politikasının yıllık ağırlık uyumluluğunu bağımsız şekilde doğrulayan ayrı geçiş olmadan otomasyon yeni yılı yayımlamaz. Bu, Aralık cutoff’ının geçerli günlük işlerini engellemez.
+Günlük iş hedef ayı ortak gözlem cutoff’ından seçer. İlk yayın sonrasında aktif state ve baz atomik nesilden okunur. Sonraki ay state’i runtime altındaki research-months/YYYY-MM dizininde hazırlanır. Önceki arşivin aynı dosya sistemindeki doğrulanmış örtüşmesi hardlink ile kullanılır. Kapanış beklenirken yeni ayın uygun öncü adayı yayımlanabilir ve önceki ay temel çıktısı saklanır.
+
+Cutoff planlanan kapanış tarihine ulaştığında günlük iş, önceki state için kesin kapanış cutoff’ıyla kapanış adayını hazırlar ve mevcut activate yoluyla iki ayı tek nesilde işler. Cutoff geç gelirse kapanış adayı yine planlanan güne sabitlenir. Uyumsuz checkpoint veya atlanan aylarda iş mevcut yayını koruyarak durur. Tarihsel drift oluşursa mevcut INFLATION_DRIFT_REVIEW denetimi geçerlidir. İlk günlerde observation eşikleri yüzünden uygun aday oluşmayabilir.
+
+Yıllık tablolar INFLATION_WEIGHTS_DIR altında YYYY_weights.csv adıyla kullanılabilir. Mevcut INFLATION_WEIGHT_YEAR ve INFLATION_WEIGHTS_PATH ikilisi tek bir yıl için öncelikli seçimdir. Tabloların yıl bilgisi ve SHA-256 kimliği export sırasında doğrulanır. Yeni yıl tablosu eksikse INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW=1 ile açıkça etiketlenmiş Jevons ve RMS aylık tahmini oluşturulabilir. Önceki yılın tablosu da yoksa işlem durur. Geçici ağırlıklar kabul edilmiş endeks bağlantısına dönüşmez. Gerçek yıllık tablo geldiğinde yeni aylık çıktı önceki tahminin revizyonunu saklar. Yıllar arası endeks zinciri için bağımsız politika ve bağlantı kanıtı gerekir. Mevcut 2026 endeksleri korunur.
+
+İki state aynı anda tutulduğunda fiziksel boş alan ve bundle başlığı yeniden denetlenir. Disk veya yöntem kontrolleri başarısızsa mevcut yayın işaretçisi korunur. Kapanış adayının hesaplanması için state’ler ayrı kalır ve yayın geçmişinin referans verdiği arşivler korunur.
 
 Bir aşama başarısızsa önceki dashboard/history işaretçisi korunur. Checkpoint var ise aynı pencereye devam edilir. Uyumsuz pencere korunur ve manuel inceleme gerekir. Yanlış yayında önce timer’ı durdurun, sonra mevcut rollback komutunu ya da bootstrap öncesi API yollarını kullanın.
 

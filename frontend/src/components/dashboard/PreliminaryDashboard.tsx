@@ -63,6 +63,14 @@ function PreviewComparisons({ range }: { range: DateRange }) {
       {formatPeriod(current.previous, 'long')} – {formatPeriod(current.current, 'long')}
       {' · Son gözlem '}{current.observed_through ? formatDate(current.observed_through) : '—'}
     </p>
+    {current.research_weights && (
+      <p className="text-xs text-muted">
+        {current.research_weights.status === 'previous_year_preview'
+          ? `Geçici aylık araştırma tahmini · ${current.research_weights.year} sepet ağırlıkları · Endeks zincirine dahil edilmez.`
+          : `${current.research_weights.year} sepet ağırlıkları`}
+        {' '}Ağırlık kimliği <code title={current.research_weights.identity}>{current.research_weights.identity.slice(0, 12)}</code>
+      </p>
+    )}
     <dl className="grid gap-x-5 gap-y-2 rounded-lg bg-surface-muted px-4 py-3 text-xs sm:grid-cols-3">
       {[
         ['Son veri alımı', meta?.lastSuccessfulIngestion ? formatDateTime(meta.lastSuccessfulIngestion) : '—'],

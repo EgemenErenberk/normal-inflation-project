@@ -40,6 +40,32 @@ def test_success_with_zero_new_files_and_complete_catalog():
     assert readiness.check(manifest(), NOW, inspect) == DAY
 
 
+def test_database_only_cutoff_and_no_catalog_guarantee():
+    def catalog(schema, night, last):
+        runs, day, count = inspect(schema, night, last)
+        return runs, day - timedelta(days=schema == "s88"), count
+
+    result = readiness.check_database(NOW, catalog)
+    assert result["cutoff"] == "2026-12-13"
+    assert not result["catalog_completion_verified"] and not result["full_coverage_verified"]
+    assert "manifest_sha256" not in result and "catalog_complete" not in result
+
+
+@pytest.mark.parametrize("status", ["failed", "running", "missing"])
+def test_database_only_requires_both_completed_cycles(status):
+    def catalog(schema, night, last):
+        runs, day, count = inspect(schema, night, last)
+        if schema == "s201":
+            if status == "missing":
+                runs.pop(0)
+            else:
+                runs[0]["status"] = status
+        return runs, day, count
+
+    with pytest.raises(ValueError, match="s201"):
+        readiness.check_database(NOW, catalog)
+
+
 def test_missing_night_and_midnight_recheck():
     def missing(schema, night, last):
         runs, day, count = inspect(schema, night, last)
@@ -182,6 +208,31 @@ def test_disk_and_publish_failure_leave_last_good(pipeline, monkeypatch):
     assert (root / "current.json").read_bytes() == pointer and history.read_bytes() == original
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_database_only_rechecks_same_archive_before_and_after_engine(pipeline, monkeypatch, changed):
+    runtime, state, root, _ = pipeline
+    monkeypatch.setenv("INFLATION_READINESS_MODE", "database-only")
+    monkeypatch.delenv("INFLATION_READINESS_MANIFEST")
+    monkeypatch.setattr(daily, "preflight", lambda *_: None)
+    checks, calls = [], []
+
+    def ready(path, timeout, attempts, delay, cycle_day, archive=None, **options):
+        assert path is None and options["mode"] == "database-only"
+        checks.append((archive, cycle_day))
+        return {"cutoff": str(DAY), "catalog_run_sha256": "changed" if changed and len(checks) == 3 else "same"}
+
+    monkeypatch.setattr(daily, "check_ready", ready)
+    monkeypatch.setattr(daily, "stage", lambda module, *args: calls.append((module, args)))
+    if changed:
+        with pytest.raises(ValueError, match="during calculation"):
+            daily.run(runtime, state, "2026-11")
+        assert all(module != "preliminary_rollover" for module, _ in calls)
+    else:
+        daily.run(runtime, state, "2026-11")
+        assert "--database-only-readiness" in calls[-1][1]
+    assert checks[0][0] is None and checks[1] == checks[2] and checks[1][0].name == ARCHIVE
+
+
 def test_interrupted_engine_resumes_pinned_archive(pipeline, monkeypatch):
     runtime, state, _, _ = pipeline
     write(state / ".pending/plan.json", {"window": {"base": "2026-11", "until": str(DAY)},
@@ -194,38 +245,120 @@ def test_interrupted_engine_resumes_pinned_archive(pipeline, monkeypatch):
     assert all(module != "observation_archive" for module, _ in calls)
 
 
-def test_annual_rollover_stops_before_calculation(pipeline, monkeypatch):
-    runtime, state, _, _ = pipeline
-    monkeypatch.setattr(daily, "preflight", lambda *_: None)
-    monkeypatch.setattr(daily, "check_ready", lambda *_: {"cutoff": "2027-01-01"})
-    with pytest.raises(ValueError, match="2027 weights"):
-        daily.run(runtime, state, "2027-01")
-    weights = runtime / "weights.csv"
-    weights.touch()
-    monkeypatch.setenv("INFLATION_WEIGHT_YEAR", "2027")
-    monkeypatch.setenv("INFLATION_WEIGHTS_PATH", str(weights))
-    with pytest.raises(ValueError, match="Annual chain transition"):
-        daily.run(runtime, state, "2027-01")
+@pytest.mark.parametrize(("current", "cutoff", "action", "weight_year"), [
+    ("2026-12", "2026-12-31", "publish-preliminary", 2026),
+    ("2026-12", "2027-01-01", "publish-preliminary", 2026),
+    ("2026-12", "2027-01-02", "publish-preliminary", 2027),
+    ("2026-12", "2027-01-07", "activate", 2027),
+    ("2026-12", "2027-01-09", "activate", 2027),
+    ("2027-01", "2027-02-08", "activate", 2027),
+    ("2027-02", "2027-03-02", "publish-preliminary", 2027),
+])
+def test_automatic_monthly_windows(pipeline, monkeypatch, current, cutoff, action, weight_year):
+    from types import SimpleNamespace
 
+    from backend.app.services.preliminary_rollover import rollover_plan
 
-def test_same_year_rollover_requires_closing_and_dispatches_activate(pipeline, monkeypatch):
     runtime, state, root, _ = pipeline
     dashboard = root / "versions" / ENGINE / "dashboard.json"
-    active = daily.load(dashboard)
-    write(dashboard, active | {"observation_cutoff": "2026-11-30",
-                               "comparisons": [{"current": "2026-11"}]})
+    data = daily.load(dashboard)
+    floor = current + "-11"
+    data.update(observation_cutoff=floor, comparisons=[{"current": current}])
+    if current.startswith("2027"):
+        data["reference_period"] = current
+    write(dashboard, data)
     monkeypatch.setattr(daily, "preflight", lambda *_: None)
-    with pytest.raises(ValueError, match="operator-verified closing"):
-        daily.run(runtime, state, "2026-12")
-    closing = runtime / "closing.json"
-    write(closing, {"engine_version": ENGINE, "archive_version": ARCHIVE})
-    monkeypatch.setenv("INFLATION_CLOSING_EXPORT", str(closing))
-    monkeypatch.setenv("INFLATION_CLOSING_STATE", str(runtime / "closing-state"))
+    monkeypatch.setenv("INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW", "1")
+    monkeypatch.setenv("INFLATION_WEIGHTS_DIR", str(runtime))
+    if weight_year == 2027:
+        (runtime / "2027_weights.csv").touch()
+    monkeypatch.setenv("INFLATION_READINESS_MODE", "database-only")
+    monkeypatch.setattr(daily, "check_ready", lambda *_, **__: {"cutoff": cutoff})
     calls = []
-    monkeypatch.setattr(daily, "stage", lambda module, *args: calls.append((module, args)))
-    daily.run(runtime, state, "2026-12")
-    assert calls[0][1][0] == "rollover-check"
-    assert calls[-1][0] == "preliminary_rollover" and calls[-1][1][0] == "activate"
+
+    def stages(module, *args, **kwargs):
+        calls.append((module, args))
+        if args[0] == "month-plan":
+            return rollover_plan(SimpleNamespace(comparisons=[SimpleNamespace(current=current)],
+                                                 reference_period=data["reference_period"],
+                                                 observation_cutoff=date.fromisoformat(floor)), args[2])
+        if module == "observation_archive":
+            target_state = args[args.index("--state") + 1]
+            end = args[args.index("--until") + 1]
+            write(target_state / "archive/current.json", {"version": ARCHIVE})
+            write(target_state / "archive/versions" / ARCHIVE / "archive.json",
+                  {"guarantee": "metadata_change_aware_preview", "window": {"until": str(end)},
+                   "sources": sorted(daily.SOURCES)})
+            write(target_state / "current.json", {"version": ENGINE})
+
+    monkeypatch.setattr(daily, "stage", stages)
+    daily.run(runtime, state, "2026-11")
+    assert calls[-1][0] == "preliminary_rollover" and calls[-1][1][0] == action
+    assert "--database-only-readiness" in calls[-1][1]
+    export = next(args for module, args in calls if module == "preliminary_export")
+    assert export[export.index("--weight-year") + 1] == weight_year
+    assert ("--previous-year-weights" in export) == (cutoff[:4] != str(weight_year))
+    if cutoff[:7] != current:
+        assert export[export.index("--state") + 1] == runtime / "research-months" / cutoff[:7]
+    if action == "activate":
+        closed = next(args for module, args in calls if module == "preliminary_export" and "--closing-month" in args)
+        assert closed[closed.index("--closing-month") + 1] == current
+        old_engine = next(args for module, args in calls if module == "incremental_index"
+                          and args[args.index("--state") + 1] == state)
+        assert str(old_engine[old_engine.index("--until") + 1]).endswith("-07")
+
+
+def test_unconfigured_previous_year_preview_stops(monkeypatch, tmp_path):
+    monkeypatch.delenv("INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW", raising=False)
+    monkeypatch.setenv("INFLATION_WEIGHTS_DIR", str(tmp_path))
+    with pytest.raises(ValueError, match="2027 weights"):
+        daily.weight_arguments(2027)
+
+
+def test_pending_close_uses_saved_state_and_baseline(pipeline, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.app.services.preliminary_rollover import rollover_plan
+
+    runtime, old_state, root, _ = pipeline
+    active = root / "versions" / ENGINE
+    next_state = runtime / "research-months/2027-01"
+    baseline = active / "closing-baseline.json"
+    baseline.write_bytes((active / "dashboard.json").read_bytes())
+    write(active / "dashboard.json", daily.load(baseline) | {
+        "observation_cutoff": "2027-01-03", "reference_period": "2027-01",
+        "comparisons": [{"current": "2027-01"}],
+    })
+    write(active / "rollover.json", {"next": {"state": str(next_state)}, "closing_pending": True,
+                                    "closing_baseline_state": str(old_state),
+                                    "files": {baseline.name: sha256(baseline.read_bytes()).hexdigest()}})
+    write(next_state / "archive/current.json", {"version": ARCHIVE})
+    write(next_state / "current.json", {"version": ENGINE})
+    write(next_state / "archive/versions" / ARCHIVE / "archive.json",
+          {"guarantee": "metadata_change_aware_preview", "window": {"until": "2027-01-06"},
+           "sources": sorted(daily.SOURCES)})
+    monkeypatch.setenv("INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW", "1")
+    monkeypatch.setattr(daily, "preflight", lambda *_: None)
+    monkeypatch.setattr(daily, "check_ready", lambda *_: {
+        "cutoff": "2027-01-06",
+        "manifest_sha256": sha256((runtime / "readiness.json").read_bytes()).hexdigest(),
+    })
+    calls = []
+
+    def stages(module, *args, **kwargs):
+        calls.append((module, args))
+        if args[0] == "month-plan":
+            assert args[1] == baseline
+            return rollover_plan(SimpleNamespace(comparisons=[SimpleNamespace(current="2026-12")],
+                                                 reference_period="2026-11",
+                                                 observation_cutoff=date(2026, 12, 11)), args[2])
+
+    monkeypatch.setattr(daily, "stage", stages)
+    daily.run(runtime, old_state, "2026-11")
+    args = calls[-1][1]
+    assert args[0] == "publish-preliminary"
+    assert args[args.index("--next-state") + 1] == next_state
+    assert "--closing-export" not in args
 
 
 @pytest.mark.skipif(os.name != "posix" or not shutil.which("flock"), reason="requires Linux flock")

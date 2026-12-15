@@ -38,11 +38,15 @@ def stage(module, *args, capture=False):
     return json.loads(result.stdout) if capture else None
 
 
-def check_ready(path, timeout, attempts, delay, cycle_day, archive=None):
+def check_ready(path, timeout, attempts, delay, cycle_day, archive=None, *, mode="manifest", state=None,
+                disk_mib=1792, reserve=256):
     for attempt in range(attempts):
         try:
             args = ["--archive", archive] if archive else []
-            return stage("research_readiness", path, "--timeout", timeout, "--cycle-day", cycle_day, *args, capture=True)
+            if mode == "database-only":
+                args += ["--mode", mode, "--state", state, "--disk-mib", disk_mib, "--min-free-mib", reserve]
+            return stage("research_readiness", *([path] if path else []), "--timeout", timeout,
+                         "--cycle-day", cycle_day, *args, capture=True)
         except subprocess.CalledProcessError:
             if attempt + 1 == attempts:
                 raise ValueError("Catalog readiness retries exhausted")
@@ -52,9 +56,6 @@ def check_ready(path, timeout, attempts, delay, cycle_day, archive=None):
 def publication_inputs(root):
     if (root / "current.json").is_file():
         active = root / "versions" / version(root)
-        metadata = active / "rollover.json"
-        if metadata.is_file() and load(metadata).get("closing_pending"):
-            raise ValueError("Active bundle has a pending close; finish the existing reviewed rollover first")
         return active / "dashboard.json", active / "history.json", []
     export = env_path("INFLATION_ACTIVE_EXPORT")
     history = env_path("INFLATION_ACTIVE_HISTORY")
@@ -110,6 +111,54 @@ def pending_window(state, base, floor, ready):
     return cutoff, pin["version"] if pin else None
 
 
+def weight_arguments(year):
+    def table(target):
+        if os.getenv("INFLATION_WEIGHT_YEAR") == str(target) and os.getenv("INFLATION_WEIGHTS_PATH"):
+            path = env_path("INFLATION_WEIGHTS_PATH")
+            if not path.is_file():
+                raise ValueError(f"Configured weights file is missing for {target}")
+            return path
+        if os.getenv("INFLATION_WEIGHTS_DIR"):
+            path = env_path("INFLATION_WEIGHTS_DIR") / f"{target}_weights.csv"
+            if path.is_file():
+                return path
+        if target == 2026:
+            return Path(__file__).resolve().parents[3] / "data/weights/2026_weights.csv"
+        return None
+
+    if bool(os.getenv("INFLATION_WEIGHT_YEAR")) != bool(os.getenv("INFLATION_WEIGHTS_PATH")):
+        raise ValueError("Set both INFLATION_WEIGHT_YEAR and INFLATION_WEIGHTS_PATH")
+    current = table(year)
+    if current:
+        return ["--weight-year", year, "--weights-path", current]
+    if os.getenv("INFLATION_PREVIOUS_YEAR_WEIGHT_PREVIEW") == "1":
+        previous = table(year - 1)
+        if previous:
+            return ["--weight-year", year - 1, "--weights-path", previous, "--previous-year-weights"]
+    raise ValueError(f"Explicit verified {year} weights are required")
+
+
+def prepare_close(state, baseline, cutoff, output, root, history, timeout, reserve, archive_disk, engine_disk, recoveries):
+    active = load(baseline)
+    base = active["reference_period"]
+    month = max(row["current"] for row in active["comparisons"])
+    weights = weight_arguments(int(month[:4]))
+    until, pin = pending_window(state, base, date.fromisoformat(active["observation_cutoff"]), cutoff)
+    pins = protection(root, state, baseline, history)
+    for day in sorted({until, cutoff}):
+        common = ["--state", state, "--base", base, "--until", day, "--timeout", timeout, "--min-free-mib", reserve,
+                  "--scratch-mib", os.getenv("INFLATION_ENGINE_SCRATCH_MIB", "768"), *pins]
+        if pin is None or day != until:
+            stage("observation_archive", "update", "--mode", "change-aware", *common, *recoveries, "--disk-mib", archive_disk)
+            pin = version(state / "archive")
+        stage("incremental_index", *common, "--archive-version", pin, "--allow-change-aware-preview",
+              "--disk-mib", engine_disk, "--keep-versions", os.getenv("INFLATION_ENGINE_KEEP_VERSIONS", "2"))
+    stage("preliminary_export", "--state", state, "--engine-version", version(state), "--output", output,
+          "--closing-month", month, "--min-free-mib", reserve, *weights,
+          "--scratch-mib", os.getenv("INFLATION_PUBLICATION_SCRATCH_MIB", "384"))
+    return state / "archive/versions" / pin
+
+
 def run(runtime, state, base):
     cycle_day = datetime.now(timezone.utc).date()
     root = env_path("INFLATION_RESEARCH_ROOT")
@@ -118,8 +167,16 @@ def run(runtime, state, base):
     dashboard, history, bootstrap = publication_inputs(root)
     active = load(dashboard)
     floor = date.fromisoformat(active["observation_cutoff"])
-    last_month = max(row["current"] for row in active["comparisons"])
-    manifest = env_path("INFLATION_READINESS_MANIFEST")
+    active_info = dashboard.with_name("rollover.json")
+    info = load(active_info) if not bootstrap and active_info.is_file() else {}
+    state = Path(info["next"]["state"]).resolve() if info else state
+    base = active["reference_period"]
+    if root.is_relative_to(state) or state.is_relative_to(root):
+        raise ValueError("Research bundle and active engine state must be separate")
+    mode = os.getenv("INFLATION_READINESS_MODE", "manifest")
+    if mode not in {"manifest", "database-only"}:
+        raise ValueError("Invalid INFLATION_READINESS_MODE")
+    manifest = env_path("INFLATION_READINESS_MANIFEST") if mode == "manifest" else None
     timeout = int(os.getenv("INFLATION_STATEMENT_TIMEOUT", "30"))
     attempts = int(os.getenv("INFLATION_READINESS_ATTEMPTS", "6"))
     delay = int(os.getenv("INFLATION_READINESS_DELAY", "300"))
@@ -130,45 +187,54 @@ def run(runtime, state, base):
     preflight((runtime, state, root), reserve + 2 * bundle)
     if not (state / "archive/current.json").is_file():
         raise ValueError("A committed change-aware archive is required; initialize a new state only through reviewed rollover")
-    ready = check_ready(manifest, timeout, attempts, delay, cycle_day)
+    archive_disk = os.getenv("INFLATION_ARCHIVE_DISK_MIB", "1792")
+    engine_disk = os.getenv("INFLATION_ENGINE_DISK_MIB", "2304")
+    readiness_options = ({"mode": mode, "state": state, "disk_mib": engine_disk, "reserve": reserve}
+                         if mode == "database-only" else {})
+    ready = check_ready(manifest, timeout, attempts, delay, cycle_day, **readiness_options)
+    if mode == "database-only":
+        print(json.dumps({"event": "database_only_research_readiness", **ready}), file=sys.stderr, flush=True)
     available = date.fromisoformat(ready["cutoff"])
     if available < floor:
         raise ValueError(f"Verified cutoff {available} precedes last published cutoff {floor}")
-    cutoff, pin = pending_window(state, base, floor, available)
+    current = max(row["current"] for row in active["comparisons"])
+    baseline, closing_state = dashboard, state
+    if info.get("closing_pending"):
+        baseline = dashboard.with_name("closing-baseline.json")
+        if sha256(baseline.read_bytes()).hexdigest() != info["files"]["closing-baseline.json"]:
+            raise ValueError("Pending closing baseline checksum mismatch")
+        closing_state = Path(info["closing_baseline_state"]).resolve()
+
+    plan = None
+    seed = None
+    target_state = state
+    if str(available)[:7] != current or info.get("closing_pending"):
+        plan = stage("daily_research", "month-plan", baseline, available, capture=True)
+        window = plan["next_preliminary_window"]
+        if window is None:
+            raise ValueError("New month requires a verified adjacent rollover window")
+        base = window["base"]
+        if base != active["reference_period"]:
+            target_state = runtime / "research-months" / base
+            origin = load(baseline)
+            seed = closing_state / "archive/versions" / origin["archive_version"]
+    if any(root.is_relative_to(path) or path.is_relative_to(root) for path in (target_state, closing_state)):
+        raise ValueError("Monthly states and publication root must be separate")
+    preflight((runtime, target_state, closing_state, root), reserve + 2 * bundle)
+    cutoff, pin = pending_window(target_state, base, floor, available)
     target = str(cutoff)[:7]
-    weights = []
-    year = os.getenv("INFLATION_WEIGHT_YEAR")
-    weights_path = os.getenv("INFLATION_WEIGHTS_PATH")
-    if cutoff.year != 2026 or year or weights_path:
-        if year != str(cutoff.year) or not weights_path or not Path(weights_path).is_file():
-            raise ValueError(f"Explicit verified {cutoff.year} weights are required")
-        weights = ["--weight-year", year, "--weights-path", Path(weights_path)]
-    if cutoff.year != floor.year:
-        raise ValueError("Annual chain transition requires independently reviewed compatible policies and links")
-    publication = ["publish-preliminary", *bootstrap]
-    closing = None
-    if target != last_month:
-        if not os.getenv("INFLATION_CLOSING_EXPORT") or not os.getenv("INFLATION_CLOSING_STATE"):
-            raise ValueError(f"Rollover from {last_month} requires an operator-verified closing export and state")
-        closing = env_path("INFLATION_CLOSING_EXPORT")
-        closing_state = env_path("INFLATION_CLOSING_STATE")
-        stage("daily_research", "rollover-check", dashboard, closing, closing_state, state, base, cutoff)
-        publication = ["activate", *bootstrap, "--closing-export", closing, "--closing-state", closing_state]
-        if os.getenv("INFLATION_DRIFT_REVIEW"):
-            publication += ["--drift-review", env_path("INFLATION_DRIFT_REVIEW")]
-    elif base != active["reference_period"]:
-        raise ValueError("Daily refresh must preserve the published reference period")
+    weights = weight_arguments(int(target[:4]))
+    closing_cutoff = date.fromisoformat(plan["closing_cutoff"]) if plan else None
+    close_now = closing_cutoff is not None and cutoff >= closing_cutoff
+    state = target_state
     pins = protection(root, state, dashboard, history)
-    if closing:
-        closure = load(closing)
-        for key in ("engine_version", "archive_version"):
-            pins.extend(("--protect-version", closure[key]))
     common = ["--state", state, "--base", base, "--until", cutoff, "--timeout", timeout,
               "--min-free-mib", reserve, "--scratch-mib", os.getenv("INFLATION_ENGINE_SCRATCH_MIB", "768"), *pins]
     recoveries = ["--recovery-evidence", env_path("INFLATION_RECOVERY_EVIDENCE")] if os.getenv("INFLATION_RECOVERY_EVIDENCE") else []
     if pin is None:
         stage("observation_archive", "update", "--mode", "change-aware", *common, *recoveries,
-              "--disk-mib", os.getenv("INFLATION_ARCHIVE_DISK_MIB", "1792"))
+              *(["--rollover-seed", seed] if seed and not (state / "archive/current.json").is_file() else []),
+              "--disk-mib", archive_disk)
         pin = version(state / "archive")
     if len(pin) != 32 or any(c not in "0123456789abcdef" for c in pin):
         raise ValueError("Invalid archive checkpoint version")
@@ -177,8 +243,10 @@ def run(runtime, state, base):
     if (archive["guarantee"] != "metadata_change_aware_preview" or archive["window"]["until"] != str(cutoff)
             or set(archive["sources"]) != SOURCES):
         raise ValueError("Committed archive does not match the expected preview guarantee and cutoff")
+    if mode == "database-only" and check_ready(None, timeout, 1, 0, cycle_day, archive_path, **(readiness_options | {"state": state})) != ready:
+        raise ValueError("Database readiness changed before calculation")
     stage("incremental_index", *common, "--archive-version", pin, "--allow-change-aware-preview",
-          "--disk-mib", os.getenv("INFLATION_ENGINE_DISK_MIB", "2304"),
+          "--disk-mib", engine_disk,
           "--keep-versions", os.getenv("INFLATION_ENGINE_KEEP_VERSIONS", "2"))
     preflight((runtime, root), reserve + 2 * bundle)
     with TemporaryDirectory(prefix=".research-export-", dir=runtime) as directory:
@@ -186,10 +254,26 @@ def run(runtime, state, base):
         stage("preliminary_export", "--state", state, "--engine-version", version(state), "--output", candidate,
               "--comparison-month", target, "--min-free-mib", reserve, *weights,
               "--scratch-mib", os.getenv("INFLATION_PUBLICATION_SCRATCH_MIB", "384"))
+        publication = ["publish-preliminary", *bootstrap]
+        closing = None
+        if close_now:
+            closing = Path(directory) / "closing.json"
+            closing_archive = prepare_close(closing_state, baseline, closing_cutoff, closing, root, history,
+                                            timeout, reserve, archive_disk, engine_disk, recoveries)
+            if mode == "database-only" and check_ready(
+                    None, timeout, 1, 0, cycle_day, closing_archive,
+                    **(readiness_options | {"state": closing_state})) != ready:
+                raise ValueError("Database readiness changed during closing")
+            publication = ["activate", *bootstrap, "--closing-export", closing, "--closing-state", closing_state]
+        if os.getenv("INFLATION_DRIFT_REVIEW"):
+            publication += ["--drift-review", env_path("INFLATION_DRIFT_REVIEW")]
         stage("daily_research", "validate", candidate, history, *([closing] if closing else []))
-        final = check_ready(manifest, timeout, 1, 0, cycle_day, archive_path)
-        if final != ready or sha256(manifest.read_bytes()).hexdigest() != ready["manifest_sha256"]:
+        final = check_ready(manifest, timeout, 1, 0, cycle_day, archive_path,
+                            **(readiness_options | {"state": state} if readiness_options else {}))
+        if final != ready or (manifest and sha256(manifest.read_bytes()).hexdigest() != ready["manifest_sha256"]):
             raise ValueError("Catalog readiness changed during calculation; publication stopped")
+        if mode == "database-only":
+            publication += ["--database-only-readiness"]
         stage("preliminary_rollover", *publication, "--root", root, "--next-state", state, "--next-export", candidate,
               "--as-of", cutoff, "--min-free-mib", reserve, "--bundle-mib", bundle)
 
@@ -197,6 +281,7 @@ def run(runtime, state, base):
 def verify_candidate(path, history_path, closing=None):
     from . import preliminary_history as history, preliminary_export as exports
     from .preliminary_index_policy import eligible, headline_level, read_policy
+    from .preliminary_inflation import previous_year_preview
 
     saved = history.read_history(history_path)
     methods = (("root_mean_square", "PRELIMINARY_HEADLINE_POLICY_PATH"), ("jevons", "PRELIMINARY_JEVONS_POLICY_PATH"))
@@ -218,10 +303,16 @@ def verify_candidate(path, history_path, closing=None):
                 policy, policy_digest = read_policy(env_path(setting))
                 if policy.method != method or policy.base_period != "2026-10":
                     raise ValueError(f"Invalid approved {method} policy")
-                problem = eligible(record, policy, None)
-                point = headline_level(history.History(months=records), month, policy, policy_digest)
-                if problem or point.level is None:
-                    raise ValueError(f"{method} {month} is not eligible: {problem or point.reason}")
+                monthly_only = (previous_year_preview(record.headline) or
+                                (record.headline.research_weights is not None
+                                 and record.revision.provenance.weight_version != policy.weight_sha256))
+                problem = eligible(record, policy, None, monthly_only=monthly_only)
+                if problem:
+                    raise ValueError(f"{method} {month} is not eligible: {problem}")
+                if not monthly_only:
+                    point = headline_level(history.History(months=records), month, policy, policy_digest)
+                    if point.level is None:
+                        raise ValueError(f"{method} {month} is not eligible: {point.reason}")
 
 
 def verify_rollover(active, closing, closing_state, next_state, base, cutoff):
@@ -255,11 +346,19 @@ def main():
         rollover.add_argument(name, type=Path)
     rollover.add_argument("base")
     rollover.add_argument("cutoff")
+    plan = commands.add_parser("month-plan")
+    plan.add_argument("active", type=Path)
+    plan.add_argument("cutoff", type=date.fromisoformat)
     args = parser.parse_args()
     if args.command == "run":
         run(args.runtime.resolve(), args.state.resolve(), args.base)
     elif args.command == "validate":
         verify_candidate(args.candidate, args.history, args.closing)
+    elif args.command == "month-plan":
+        from .preliminary_export import read_export
+        from .preliminary_rollover import rollover_plan
+
+        print(json.dumps(rollover_plan(read_export(args.active), args.cutoff)))
     else:
         verify_rollover(args.active, args.closing, args.closing_state, args.next_state, args.base, args.cutoff)
 

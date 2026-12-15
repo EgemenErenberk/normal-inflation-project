@@ -39,6 +39,12 @@ class JevonsComparison(BaseModel):
     link_evidence: HeadlineLinkEvidence | None = None
 
 
+class ResearchWeights(BaseModel):
+    year: int
+    identity: str = Field(pattern=r"^[0-9a-f]{64}$")
+    status: Literal["annual_weights", "previous_year_preview"]
+
+
 class PreliminaryComparison(BaseModel):
     previous: Month
     current: Month
@@ -61,6 +67,11 @@ class PreliminaryComparison(BaseModel):
     exclusion_reasons: dict[str, int] = Field(default_factory=dict)
     link_evidence: HeadlineLinkEvidence | None = None
     jevons: JevonsComparison | None = None
+    research_weights: ResearchWeights | None = None
+
+
+def previous_year_preview(row):
+    return row.research_weights is not None and row.research_weights.status == "previous_year_preview"
 
 
 class ComparisonArtifact(PreliminaryComparison):

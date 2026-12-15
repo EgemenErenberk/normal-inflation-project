@@ -1,8 +1,8 @@
 [Unit]
-Description=Daily research inflation at 07:00 UTC
+Description=Daily research inflation at 08:00 UTC
 
 [Timer]
-OnCalendar=*-*-* 07:00:00 UTC
+OnCalendar=*-*-* 08:00:00 UTC
 AccuracySec=1s
 Persistent=true
 

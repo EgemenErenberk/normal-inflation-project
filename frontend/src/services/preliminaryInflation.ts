@@ -4,7 +4,14 @@ import { env } from '@/config/env'
 
 export type ResearchMethod = 'jevons' | 'root_mean_square'
 
+export interface ResearchWeights {
+  year: number
+  identity: string
+  status: 'annual_weights' | 'previous_year_preview'
+}
+
 export interface PreliminaryComparison {
+  research_weights?: ResearchWeights | null
   previous: string
   current: string
   status: 'provisional' | 'partial_window' | 'no_comparable_items' | 'unavailable'

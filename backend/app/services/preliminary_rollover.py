@@ -21,6 +21,8 @@ from . import ingestion_metadata as metadata, preliminary_export as exports, pre
 from .incremental_index import checkpoint, durable_tree, exclusive, sync_dir
 from .index_checkpoints import MIB, usage
 from .observation_archive import CHANGE_AWARE, window_for
+from .research_readiness import DATABASE_PREVIEW
+from .preliminary_inflation import previous_year_preview
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +74,8 @@ def prepared(source, root, *, legacy=False):
             or state["configuration"]["settings"]["complete_after_days"] != Settings().complete_after_days):
         raise ValueError("Candidate export does not match the committed engine")
     if (not legacy and (not artifact.weight_version or not re.fullmatch(r"[0-9a-f]{64}", artifact.weight_version)
-                        or any(int(row.current[:4]) != artifact.weight_year for row in artifact.comparisons))):
+                        or any(int(row.current[:4]) - int(previous_year_preview(row)) != artifact.weight_year
+                               for row in artifact.comparisons))):
         raise ValueError("Candidate lacks explicit applicable annual weight provenance")
     archive = version_path(root / "archive", artifact.archive_version)
     return artifact, archive
@@ -219,7 +222,7 @@ def pending_baseline(version, record):
 
 def activate(root, *, active_export, active_history, closing_export, closing_state, next_export, next_state, active_state=None,
              as_of, drift_review=None, closing_index_review=None, next_index_review=None,
-             min_free_mib=256, bundle_mib=32):
+             min_free_mib=256, bundle_mib=32, database_only_readiness=False):
     source_roots = [closing_state.resolve(), next_state.resolve()]
     root = root.resolve()
     if (source_roots[0] == source_roots[1] or any(root.is_relative_to(path) or path.is_relative_to(root)
@@ -232,7 +235,9 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
     if sum(path.stat().st_size for path in inputs if path) > limit:
         raise OSError("Rollover inputs exceed the JSON staging budget")
     input_hashes = {path: sha256(path.read_bytes()).hexdigest() for path in inputs if path}
-    request = digest([str(as_of), *map(str, source_roots), *(input_hashes.get(path) for path in inputs)])
+    readiness = {"readiness": DATABASE_PREVIEW} if database_only_readiness else {}
+    request = digest([str(as_of), *map(str, source_roots), *(input_hashes.get(path) for path in inputs),
+                      *([readiness] if readiness else [])])
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         previous = resolve_version(root) if (root / "current.json").is_file() else None
@@ -265,6 +270,10 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
                 or closed.reference_period != plan["closing_window"]["base"]
                 or closed.observation_start.isoformat() != plan["closing_window"]["from"]):
             raise ValueError("Closing export does not contain a completed usable comparison for the planned window")
+        active_row = next(row for row in active.comparisons if row.current == plan["closing_month"])
+        if active.weight_version and closed.weight_version != active.weight_version and not (
+                previous_year_preview(active_row) and not previous_year_preview(closing_rows[0])):
+            raise ValueError("Closing weights differ from the published monthly weights")
         window = plan["next_window"]
         if (next_.reference_period != window["base"] or next_.observation_start.isoformat() != window["from"]
                 or next_.observation_cutoff != as_of or len(next_rows) != 1 or next_rows[0].current != window["base"]
@@ -286,7 +295,7 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
                     or any(month > (window["base"] if pending else plan["closing_month"])
                            for month in current_history.months)):
                 raise ValueError("Accepted history does not cover the current dashboard or is ahead of the rollover")
-        result = {"format": 1, "request": request, "previous": previous.name if previous else None,
+        result = {**readiness, "format": 1, "request": request, "previous": previous.name if previous else None,
                   "plan": plan, "drift": report, "drift_review": accepted_review,
                   "closing": {"engine": closed.engine_version, "archive": closed.archive_version},
                   "next": {"engine": next_.engine_version, "archive": next_.archive_version,
@@ -319,7 +328,7 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
 
 
 def publish_preliminary(root, *, active_export, active_history, active_state, next_export, next_state,
-                        as_of, drift_review=None, min_free_mib=256, bundle_mib=32):
+                        as_of, drift_review=None, min_free_mib=256, bundle_mib=32, database_only_readiness=False):
     """Refresh the current panel or advance its open month while closure is pending."""
     root, next_state = root.resolve(), next_state.resolve()
     if (root.is_relative_to(next_state) or next_state.is_relative_to(root)
@@ -330,8 +339,10 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
     if next_export.stat().st_size > limit:
         raise OSError("Preview candidate exceeds its budget")
     candidate_sha = sha256(next_export.read_bytes()).hexdigest()
+    readiness = {"readiness": DATABASE_PREVIEW} if database_only_readiness else {}
     request = digest(["preliminary", str(as_of), str(next_state), candidate_sha,
-                      sha256(drift_review.read_bytes()).hexdigest() if drift_review else None])
+                      sha256(drift_review.read_bytes()).hexdigest() if drift_review else None,
+                      *([readiness] if readiness else [])])
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         previous = resolve_version(root) if (root / "current.json").is_file() else None
@@ -348,7 +359,7 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
             raise ValueError("Preview activation requires the active export and its engine state")
         active, active_archive = prepared(active_export, active_state, legacy=True)
         candidate, candidate_archive = prepared(next_export, next_state)
-        if (previous and candidate.observation_cutoff == as_of
+        if (previous and old.get("readiness") == readiness.get("readiness") and candidate.observation_cutoff == as_of
                 and active == candidate.model_copy(update={"exported_at": active.exported_at})):
             return dict(old, version=previous.name, reused=True)
         current = pd.Period(max(row.current for row in active.comparisons), freq="M")
@@ -356,6 +367,9 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
             raise ValueError("Preview activation requires one candidate comparison")
         row = candidate.comparisons[0]
         target = pd.Period(row.current, freq="M")
+        active_row = next(item for item in active.comparisons if item.current == str(current))
+        weight_promotion = (previous_year_preview(active_row) and not previous_year_preview(row)
+                            and candidate.weight_year == target.year)
         if (target not in {current, current + 1} or (baseline and target != current)
                 or candidate.observation_cutoff != as_of or as_of < active.observation_cutoff
                 or (row.monthly_pct is None) or row.observed_through is None or row.source_failures
@@ -363,7 +377,7 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
             raise ValueError("Invalid refresh or next preliminary comparison")
         if ((active.methodology_version and active.methodology_version != candidate.methodology_version)
                 or (target.year == current.year and active.weight_version
-                    and active.weight_version != candidate.weight_version)):
+                    and active.weight_version != candidate.weight_version and not weight_promotion)):
             raise ValueError("Preview method or same-year weights changed; explicit review is required")
         if target == current + 1:
             plan = rollover_plan(active, as_of)
@@ -376,7 +390,7 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
         else:
             if (candidate.reference_period != active.reference_period
                     or candidate.observation_start != active.observation_start
-                    or candidate.weight_year != int(row.current[:4])):
+                    or candidate.weight_year != int(row.current[:4]) - int(previous_year_preview(row))):
                 raise ValueError("Refresh must preserve the active reference and applicable weight year")
             # At most the existing completion wait may spill past the target.
             if as_of > target.end_time.date() + timedelta(days=Settings().complete_after_days):
@@ -389,7 +403,7 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
         if (sum(path.stat().st_size for path in paths if path) > limit
                 or shutil.disk_usage(root).free < floor + 2 * limit):
             raise OSError("Insufficient headroom for preview bundle")
-        info = {"format": 1, "request": request, "previous": previous.name if previous else None,
+        info = {**readiness, "format": 1, "request": request, "previous": previous.name if previous else None,
                 "closing_pending": baseline is not None, "drift": report, "drift_review": review,
                 "next": {"engine": candidate.engine_version, "archive": candidate.archive_version, "state": str(next_state)}}
         with TemporaryDirectory(prefix=".rollover-", dir=root, ignore_cleanup_errors=True) as temp:
@@ -453,6 +467,7 @@ def main():
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--bundle-mib", type=int, default=32)
+    parser.add_argument("--database-only-readiness", action="store_true")
     args = parser.parse_args()
     if args.action == "rollback":
         if not args.version:
@@ -494,7 +509,8 @@ def main():
         report = publish_preliminary(
             args.root, active_export=args.active_export, active_history=args.active_history,
             active_state=args.active_state, next_export=args.next_export, next_state=args.next_state,
-            as_of=args.as_of, drift_review=args.drift_review, min_free_mib=args.min_free_mib, bundle_mib=args.bundle_mib)
+            as_of=args.as_of, drift_review=args.drift_review, min_free_mib=args.min_free_mib, bundle_mib=args.bundle_mib,
+            database_only_readiness=args.database_only_readiness)
     else:
         if not all((args.closing_state, args.closing_export, args.next_state, args.next_export)):
             parser.error("Activation requires both prepared exports and state roots")

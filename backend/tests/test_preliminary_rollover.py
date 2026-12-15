@@ -285,8 +285,13 @@ def test_january_preview_before_wait_and_december_refresh_without_january_weight
     assert required["next_window"] is None and required["next_preliminary_window"]["base"] == "2027-01"
     separate = tmp_path / "december-root"
     close = rollover.publish_preliminary(separate, **activation, next_export=closed, next_state=close_state,
-                                         as_of=date(2027, 1, 7))
+                                         as_of=date(2027, 1, 7), database_only_readiness=True)
     assert not close["closing_pending"]
+    published = rollover.resolve_version(separate)
+    assert rollover.read_json(published / "rollover.json")["readiness"] == {
+        "mode": "database-only", "catalog_completion_verified": False,
+        "cutoff_basis": "minimum_latest_file_date", "full_coverage_verified": False,
+    }
     assert exports.read_export(rollover.activation_paths(separate)[0]).comparisons[0].engine_month_complete
     later = snapshot(jan, ["2027-01"], day=7, calc_day=4)
     later.weight_year = 2027
@@ -294,8 +299,40 @@ def test_january_preview_before_wait_and_december_refresh_without_january_weight
     promoted = rollover.activate(root, active_export=None, active_history=None,
                                  closing_export=closed, closing_state=close_state,
                                  next_export=jan, next_state=jan_state, min_free_mib=0,
-                                 as_of=date(2027, 1, 7))
+                                 as_of=date(2027, 1, 7), database_only_readiness=True)
     assert promoted["previous"] == advance["version"]
     history_rows = history.read_history(rollover.activation_paths(root)[1]).months
     assert history_rows["2026-12"].headline.engine_month_complete
     assert history_rows["2027-01"].headline.status == "partial_window"
+    assert rollover.read_json(rollover.resolve_version(root) / "rollover.json")["readiness"]["mode"] == "database-only"
+
+
+def test_previous_year_weights_are_preview_only_and_can_be_replaced(tmp_path):
+    from backend.app.services.preliminary_index_policy import eligible
+    from backend.app.services.preliminary_inflation import ResearchWeights
+    from test_preliminary_index_policy import approve
+
+    window = {"base": "2027-01", "from": "2026-12-01", "until": "2027-01-11"}
+    _, _, identity = exports.preview_references(window, weight_year=2026, weights_path=exports.WEIGHT_PATH,
+                                                previous_year_weights=True)
+    source, history_path = tmp_path / "january.json", tmp_path / "history.json"
+    january = snapshot(source, ["2027-01"], day=11)
+    january.weight_year = 2026
+    january.weight_version = identity
+    january.comparisons[0].research_weights = ResearchWeights(
+        year=2026, identity=identity, status="previous_year_preview")
+    dump(source, january)
+    history.import_export(source, history_path, initialize=True)
+    record = history.read_history(history_path).months["2027-01"]
+    assert eligible(record, approve(), None) == "previous_year_weights"
+    assert record.revision.headline_closed is False
+    assert history.closed_relative(record, "headline") is None
+    january.weight_year = 2027
+    january.weight_version = "e" * 64
+    january.comparisons[0].research_weights = ResearchWeights(
+        year=2027, identity=january.weight_version, status="annual_weights")
+    dump(source, january)
+    history.import_export(source, history_path)
+    accepted = history.read_history(history_path).months["2027-01"]
+    assert accepted.superseded[0].digest == record.revision.digest
+    assert accepted.headline.research_weights.year == 2027

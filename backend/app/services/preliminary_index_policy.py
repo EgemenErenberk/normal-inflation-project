@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from .preliminary_export import Identifier
 from .preliminary_history import Revision, closed_relative, enrichment_baseline
-from .preliminary_inflation import Month
+from .preliminary_inflation import Month, ResearchWeights, previous_year_preview
 
 
 class HeadlinePolicy(BaseModel):
@@ -60,6 +60,7 @@ class ResearchIndicator(HeadlineSeriesPoint):
     policy_sha256: str | None = None
     contract_sha256: str | None = None
     weight_sha256: str | None = None
+    research_weights: ResearchWeights | None = None
     published_at: datetime | None = None
 
 
@@ -103,6 +104,7 @@ def research_months(history, periods, jevons_policy, rms_policy, *, unreadable=(
                 policy_sha256=point.policy_sha256,
                 contract_sha256=evidence.contract_sha256 if evidence else None,
                 weight_sha256=record.revision.provenance.weight_version if record else None,
+                research_weights=row.research_weights if row else None,
                 published_at=record.revision.accepted_at if record else None,
             )
     return [ResearchMonth(period=period, **methods) for period, methods in output.items()]
@@ -113,8 +115,10 @@ def read_policy(path):
     return HeadlinePolicy.model_validate_json(raw), sha256(raw).hexdigest()
 
 
-def eligible(record, policy, previous):
+def eligible(record, policy, previous, *, monthly_only=False):
     row = record.headline
+    if previous_year_preview(row) and not monthly_only:
+        return "previous_year_weights"
     if policy.method == "jevons":
         if row.jevons is None or row.jevons.monthly_pct is None:
             return "jevons_not_available"
@@ -124,7 +128,8 @@ def eligible(record, policy, previous):
     if evidence is None or origin.export_sha256 is None:
         return "missing_link_evidence"
     if (row.method != policy.method or evidence.contract_sha256 != policy.contract_sha256
-            or origin.weight_version != policy.weight_sha256 or origin.weight_year != int(row.current[:4])):
+            or (not monthly_only and
+                (origin.weight_version != policy.weight_sha256 or origin.weight_year != int(row.current[:4])))):
         return "policy_incompatible"
     if (row.monthly_pct is None or row.monthly_pct <= -100 or row.source_failures
             or row.status not in {"provisional", "partial_window"} or row.observed_through is None

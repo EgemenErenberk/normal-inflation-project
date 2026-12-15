@@ -21,7 +21,7 @@ from .jevons_headline import recover_comparison
 from .category_inflation import CategoryPeriodDetail
 from .incremental_index import exclusive, sync_dir
 from .preliminary_export import DashboardExport, Identifier, ValidatedIndex
-from .preliminary_inflation import Month, PreliminaryComparison
+from .preliminary_inflation import Month, PreliminaryComparison, previous_year_preview
 
 WINDOWS = {1, 3, 6, 12, 24, 36}
 CATEGORY_METHOD = "jevons_weighted"
@@ -119,7 +119,7 @@ class PeriodResult(BaseModel):
 
 def result_digest(headline, categories, indices, provenance, review):
     payload = {"headline": headline.model_dump(
-                   mode="json", exclude={name for name in ("link_evidence", "jevons") if getattr(headline, name) is None}),
+                   mode="json", exclude={name for name in ("link_evidence", "jevons", "research_weights") if getattr(headline, name) is None}),
                "categories": {code: row.model_dump(mode="json") for code, row in categories.items()},
                "indices": {code: row.model_dump(mode="json", exclude_none=True) for code, row in indices.items()},
                "provenance": provenance.model_dump(
@@ -198,6 +198,11 @@ def imported_records(source: DashboardExport, index_review=None, *, export_sha25
     provenance_fields = source.model_dump(exclude={"comparisons", "categories", "validated_indices"})
     for headline in source.comparisons:
         month = pd.Period(headline.current, freq="M")
+        weights = headline.research_weights
+        if weights and ((weights.year, weights.identity) != (source.weight_year, source.weight_version)
+                        or weights.year != month.year - int(previous_year_preview(headline))
+                        or (previous_year_preview(headline) and source.validated_indices.get(headline.current))):
+            raise ValueError(f"Invalid research weight provenance for {month}")
         if (headline.status == "unavailable" or month < pd.Period(source.reference_period, freq="M")
                 or month.start_time.date() > source.observation_cutoff
                 or (headline.observed_through is not None
@@ -225,7 +230,8 @@ def imported_records(source: DashboardExport, index_review=None, *, export_sha25
         yield MonthRecord(**inputs, revision=Revision(number=1, accepted_at=datetime.now(timezone.utc),
                                                       digest=digest, provenance=provenance, index_review=review,
                                                       headline_closed=headline.status == "provisional"
-                                                      and headline.engine_month_complete is True))
+                                                      and headline.engine_month_complete is True
+                                                      and not previous_year_preview(headline)))
 
 
 def category_regressed(old, new):
@@ -248,7 +254,7 @@ def index_identity(index):
 
 def link_token(record, series):
     row = record.headline if series == "headline" else record.categories[series]
-    payload = [row.model_dump(mode="json", exclude={"jevons"} | (
+    payload = [row.model_dump(mode="json", exclude={"jevons", "research_weights"} | (
                               {"link_evidence"} if series == "headline" and row.link_evidence is None else set())),
                record.revision.provenance.model_dump(mode="json", exclude={"export_sha256"}),
                record.indices[series].model_dump(mode="json")]
@@ -256,6 +262,8 @@ def link_token(record, series):
 
 
 def closed_relative(record, series):
+    if previous_year_preview(record.headline):
+        return None
     if record.headline.status != "provisional":
         return None
     if series == "headline":
@@ -326,7 +334,11 @@ def import_export(source_path, history_path, *, review_path=None, initialize=Fal
                                                 record.indices, new, record.revision.index_review) == previous.revision.digest)
                 if enrichment and recover_comparison(previous.headline, previous.categories) != record.headline.jevons:
                     raise ValueError(f"Jevons enrichment does not match accepted source evidence for {month}")
-                if not enrichment and (new.calculated_at <= old.calculated_at or new.observation_cutoff < old.observation_cutoff
+                weight_promotion = (previous_year_preview(previous.headline) and not previous_year_preview(record.headline)
+                                    and new.weight_year == int(month[:4]) and new.engine_version == old.engine_version
+                                    and new.archive_version == old.archive_version and new.calculated_at == old.calculated_at)
+                if not enrichment and ((new.calculated_at <= old.calculated_at and not weight_promotion)
+                        or new.observation_cutoff < old.observation_cutoff
                         or (previous.headline.observed_through and (
                             not record.headline.observed_through
                             or record.headline.observed_through < previous.headline.observed_through))

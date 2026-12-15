@@ -106,25 +106,30 @@ def committed_pair(root, engine_id):
     return engine, state, provenance
 
 
-def preview_references(window, *, weight_year=None, weights_path=None, closing_month=None, complete_after_days=7):
+def preview_references(window, *, weight_year=None, weights_path=None, closing_month=None, complete_after_days=7,
+                       previous_year_weights=False):
     first, last = (pd.Timestamp(window[key]) for key in ("from", "until"))
     year = weight_year or 2026
     if (weight_year is None) != (weights_path is None):
         raise ValueError("Provide both an explicit weight year and its weight file")
     if weight_year is None and closing_month is None and (first.year != year or last.year != year):
         raise ValueError("Preview export only supports observation windows inside the 2026 weight year without explicit weights")
-    if "base" in window and pd.Period(window["base"], freq="M").year != year:
+    target_year = int((closing_month or window.get("base") or window["until"])[:4])
+    if previous_year_weights and (weight_year is None or year != target_year - 1):
+        raise ValueError("Previous-year preview requires explicit preceding-year weights")
+    if "base" in window and pd.Period(window["base"], freq="M").year != (target_year if previous_year_weights else year):
         raise ValueError("Reference period and weight year differ")
-    if first.year != year and not (first.year == year - 1 and first.month == 12):
+    applicable_year = target_year if previous_year_weights else year
+    if first.year != applicable_year and not (first.year == applicable_year - 1 and first.month == 12):
         raise ValueError("Only December input overlap is supported before the weight year")
     if closing_month is not None:
         closing = pd.Period(closing_month, freq="M")
         end = closing.end_time.normalize()
-        if (str(closing) != closing_month or closing.year != year or not first <= end <= last
+        if (str(closing) != closing_month or closing.year != applicable_year or not first <= end <= last
                 or (window.get("base") and closing < pd.Period(window["base"], freq="M"))
                 or last > end + pd.Timedelta(days=complete_after_days)):
             raise ValueError("Unexpected closing-month scope or observation cutoff")
-    elif last.year != year:
+    elif last.year != applicable_year:
         raise ValueError("Requested comparisons extend past the configured weight year")
     raw = (weights_path or WEIGHT_PATH).read_bytes()
     hierarchy, weights = inputs(weights_bytes=raw)
@@ -134,7 +139,7 @@ def preview_references(window, *, weight_year=None, weights_path=None, closing_m
 
 
 def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, check_disk, *,
-                 weight_year=None, weights_path=None, closing_month=None, comparison_month=None):
+                 weight_year=None, weights_path=None, closing_month=None, comparison_month=None, previous_year_weights=False):
     source, info = committed_observations(engine, state)
     context, settings = category_index.observation_context(source, info)
     calculated = datetime.fromisoformat(info["run_at"])
@@ -143,6 +148,7 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
     hierarchy, weights, weight_version = preview_references(
         state["window"], weight_year=weight_year, weights_path=weights_path,
         closing_month=closing_month, complete_after_days=settings.complete_after_days,
+        previous_year_weights=previous_year_weights,
     )
     leaves = common_basket.leaf_weights(hierarchy, weights)
     target = closing_month or comparison_month
@@ -190,6 +196,9 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
                 }
             artifact = ComparisonArtifact.model_validate(dict(
                 summary, calculated_at=calculated, observation_cutoff=source["until"],
+                research_weights={"year": weight_year or 2026, "identity": weight_version,
+                                  "status": "previous_year_preview" if previous_year_weights else "annual_weights"}
+                if previous_year_weights or (weight_year is not None and weight_year != 2026) else None,
                 exclusion_reasons=dict(Counter(str(reason) for reason in report.loc[~report.included, "reason"])),
                 link_evidence=evidence,
             ))
@@ -238,7 +247,7 @@ def headline_contract(config, hierarchy):
 
 
 def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_free_mib=256,
-           weight_year=None, weights_path=None, closing_month=None, comparison_month=None):
+           weight_year=None, weights_path=None, closing_month=None, comparison_month=None, previous_year_weights=False):
     state, output = state.resolve(), output.resolve()
     if output.is_relative_to(state) or min(batch_rows, scratch_mib) < 1 or min_free_mib < 0:
         raise ValueError("Export outside the source state with positive batch and scratch limits")
@@ -265,7 +274,7 @@ def export(state, engine_id, output, *, batch_rows=4096, scratch_mib=384, min_fr
                 scratch = stage / "products.sqlite"
                 result = build_export(engine, manifest, provenance, scratch, budget, batch_rows, check_disk,
                                       weight_year=weight_year, weights_path=weights_path, closing_month=closing_month,
-                                      comparison_month=comparison_month)
+                                      comparison_month=comparison_month, previous_year_weights=previous_year_weights)
             finally:
                 if old_tmp is None:
                     os.environ.pop("SQLITE_TMPDIR", None)
@@ -302,10 +311,12 @@ def main():
     parser.add_argument("--weights-path", type=Path)
     parser.add_argument("--closing-month")
     parser.add_argument("--comparison-month", help="Export only the committed cutoff month's comparison")
+    parser.add_argument("--previous-year-weights", action="store_true")
     args = parser.parse_args()
     result = export(args.state, args.engine_version, args.output, batch_rows=args.batch_rows,
                     scratch_mib=args.scratch_mib, min_free_mib=args.min_free_mib, weight_year=args.weight_year,
-                    weights_path=args.weights_path, closing_month=args.closing_month, comparison_month=args.comparison_month)
+                    weights_path=args.weights_path, closing_month=args.closing_month, comparison_month=args.comparison_month,
+                    previous_year_weights=args.previous_year_weights)
     print(json.dumps(dict(engine_version=result.engine_version, archive_version=result.archive_version,
                           comparisons=[row.current for row in result.comparisons],
                           methods={row.current: {"root_mean_square": row.monthly_pct is not None,

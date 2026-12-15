@@ -10,6 +10,8 @@ import sqlite3
 
 SCHEMAS = ("public", "s119", "s201", "s88")
 UTC = timezone.utc
+DATABASE_PREVIEW = {"mode": "database-only", "catalog_completion_verified": False,
+                    "cutoff_basis": "minimum_latest_file_date", "full_coverage_verified": False}
 
 
 def check(manifest, now, inspect, cycle_day=None):
@@ -61,38 +63,89 @@ def verify_failed_runs(db, archive, text):
                     raise ValueError(f"Unverified ingestion failure in {schema}, run {key[1]}")
 
 
-def inspect_manifest(path, timeout, archive=None, cycle_day=None):
+def check_database(now, inspect, cycle_day=None):
+    morning = datetime.combine(cycle_day or now.astimezone(UTC).date(), time(6, 30), UTC)
+    night = morning - timedelta(hours=7)
+    if now < morning:
+        raise ValueError("06:30 UTC ingestion window has not started")
+    dates, evidence = [], {}
+    for schema in SCHEMAS:
+        runs, latest, count = inspect(schema, night, None)
+        starts = [row["started_at"] for row in runs]
+        if (any(row["status"] != "success" or row["started_at"] is None or row["finished_at"] is None
+                or not row["started_at"] <= row["finished_at"] <= now for row in runs)
+                or not any(night <= start < morning for start in starts)
+                or not any(morning <= start < night + timedelta(days=1) for start in starts)
+                or any(start >= night + timedelta(days=1) for start in starts)):
+            raise ValueError(f"Missing, failed, unfinished or later ingestion in {schema}")
+        if latest is None or latest > now.astimezone(UTC).date() or count < 1:
+            raise ValueError(f"No usable file catalog date in {schema}")
+        dates.append(latest)
+        evidence[schema] = [latest, count, [dict(row) for row in runs]]
+    return {**DATABASE_PREVIEW, "cutoff": str(min(dates)),
+            "catalog_run_sha256": sha256(json.dumps(evidence, default=str, sort_keys=True).encode()).hexdigest()}
+
+
+def inspect_readiness(path, timeout, archive=None, cycle_day=None, *, mode="manifest", state=None,
+                      disk_mib=1792, min_free_mib=256):
     from sqlalchemy import text
     from ..database import SessionLocal
 
-    raw = path.read_bytes()
+    raw = path.read_bytes() if mode == "manifest" else None
     with SessionLocal() as db:
         db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         db.execute(text("SELECT set_config('statement_timeout', :value, true)"), {"value": f"{timeout}s"})
 
         def inspect(schema, cycle, last):
-            runs = db.execute(text(f"""SELECT id,started_at,finished_at,status FROM {schema}.ingestion_runs
+            runs = db.execute(text(f"""SELECT id,started_at,finished_at,status,data_date,git_commit FROM {schema}.ingestion_runs
                 WHERE started_at >= :cycle OR finished_at IS NULL ORDER BY started_at,id"""),
                 {"cycle": cycle}).mappings().all()
             catalog = db.execute(text(f"""SELECT max(data_date),
-                count(*) FILTER (WHERE data_date = :last) FROM {schema}.ingestion_files"""),
+                count(*) FILTER (WHERE data_date = COALESCE(CAST(:last AS date),
+                    (SELECT max(data_date) FROM {schema}.ingestion_files))) FROM {schema}.ingestion_files"""),
                 {"last": last}).one()
             return runs, *catalog
 
-        cutoff = check(json.loads(raw), datetime.now(UTC), inspect, cycle_day)
+        now = datetime.now(UTC)
+        if mode == "manifest":
+            cutoff = check(json.loads(raw), now, inspect, cycle_day)
+            result = {"cutoff": str(cutoff), "manifest_sha256": sha256(raw).hexdigest()}
+        else:
+            result = check_database(now, inspect, cycle_day)
         if archive is not None:
             verify_failed_runs(db, archive, text)
-    return {"cutoff": str(cutoff), "manifest_sha256": sha256(raw).hexdigest()}
+    if mode == "database-only" and archive is not None:
+        from . import ingestion_metadata
+        from .index_checkpoints import DiskBudget, MIB
+
+        marker = json.loads((archive / "archive.json").read_bytes())
+        ingestion_metadata.verify(archive / "ingestion.sqlite", set(marker["sources"]), timeout, 8192,
+                                  DiskBudget(state, disk_mib * MIB, min_free_mib * MIB))
+    return result
+
+
+def inspect_manifest(path, timeout, archive=None, cycle_day=None):
+    return inspect_readiness(path, timeout, archive, cycle_day)
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path)
+    parser.add_argument("manifest", type=Path, nargs="?")
+    parser.add_argument("--mode", choices=["manifest", "database-only"], default="manifest")
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--disk-mib", type=int, default=1792)
+    parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--cycle-day", type=date.fromisoformat)
     args = parser.parse_args()
-    print(json.dumps(inspect_manifest(args.manifest, args.timeout, args.archive, args.cycle_day)))
+    if args.mode == "manifest" and args.manifest is None:
+        parser.error("Manifest mode requires a manifest path")
+    if args.mode == "database-only" and args.archive and not args.state:
+        parser.error("Database-only archive verification requires the state path")
+    print(json.dumps(inspect_readiness(args.manifest, args.timeout, args.archive, args.cycle_day,
+                                      mode=args.mode, state=args.state, disk_mib=args.disk_mib,
+                                      min_free_mib=args.min_free_mib)))
 
 
 if __name__ == "__main__":

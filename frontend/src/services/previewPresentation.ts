@@ -33,6 +33,7 @@ export function headlineLevelReason(reason: string | null) {
     case 'insufficient_basket_overlap': return 'Sepet kapsamı veya ortak kalem ağırlığı onaylı eşiğe ulaşmadı.'
     case 'closed_revision_requires_review': return 'Kapanan ay revizyonu yeniden inceleme gerektiriyor.'
     case 'policy_incompatible': return 'Ağırlık veya hesaplama yöntemi onaylı zincirle uyumlu değil.'
+    case 'previous_year_weights': return 'Önceki yıl ağırlıklarıyla hesaplanan geçici tahmin endeks zincirine alınmaz.'
     default: return 'Bu ay için doğrulanabilir endeks seviyesi yok.'
   }
 }

@@ -88,6 +88,25 @@ def update(root, mode="change-aware", until=END, *, sources=None, **options):
                           **({"disk_mib": 64, "scratch_mib": 8} | options))
 
 
+def test_month_rollover_reuses_committed_overlap(tmp_path, catalog):
+    old, new = tmp_path / "november", tmp_path / "december"
+    previous = update(old)
+    seed = old / "archive/versions" / previous["version"]
+    values, prices, calls, *_ = catalog
+    day = date(2026, 12, 1)
+    prices.append(dict(prices[1], date=day))
+    values["files"].append(file("public", "december.csv", "A", str(day), "december"))
+    calls.clear()
+    result = archive.update(new, "2026-12", day, {"01", "08"}, mode="change-aware",
+                            rollover_seed=seed, disk_mib=64, scratch_mib=8)
+    committed = new / "archive/versions" / result["version"]
+    files = [path for path in (seed / "inputs").rglob("*.parquet") if path.parent.name >= "2026-11-01"]
+    assert files and all(path.samefile(committed / path.relative_to(seed)) for path in files)
+    assert all(path.parent.name >= "2026-11-01" for path in (committed / "inputs").rglob("*.parquet"))
+    assert all(since >= date(2026, 11, 1) for _, since in calls)
+    assert archive.resolve_version(old / "archive") == seed
+
+
 @pytest.fixture()
 def recovery(tmp_path, catalog):
     root = tmp_path / "state"
