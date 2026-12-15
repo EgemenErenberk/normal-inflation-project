@@ -1,0 +1,17 @@
+[Unit]
+Description=Validate, calculate and atomically publish daily research inflation
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TZ=UTC
+EnvironmentFile=%h/inflation-runtime/research-pipeline.env
+ExecStart=/bin/bash -c 'export INFLATION_PUBLICATION_MODE=research; exec /bin/bash "%h/inflation-daily-automation/deploy/run-inflation-publication.sh"'
+MemoryAccounting=yes
+CPUAccounting=yes
+MemoryMax=300M
+MemorySwapMax=0
+CPUQuota=50%
+Nice=10
+TimeoutStartSec=8h
+UMask=0077

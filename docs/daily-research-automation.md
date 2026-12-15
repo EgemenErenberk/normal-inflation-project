@@ -1,0 +1,90 @@
+# Günlük Jevons ve RMS yayını
+
+## Üretim öncesi koşullar
+
+119 sunucusundaki etkin dashboard’u, history’yi, iki politika dosyasını, engine/archive işaretçilerini ve yayımlanan artifact kimliklerini kaydedin. Mevcut snapshot’ın SHA-256 özetlerini alın. 11 Aralık 2026 kesimi ve Kasım kabul edilmiş seviyeleri smoke test için referanstır. Etkin dosyaları ve arşiv sürümlerini yerinde değiştirmeyin.
+
+Bu akış mevcut change-aware arşiv ve engine sürümü gerektirir. Postgres bağlantısı salt okunurdur. DB şeması, engine formatı, yöntem ve resmi yayın guard’ı değişmez. Research komutları mevcut global inflation-pipeline.lock dosyasını paylaşır. Elle başlatılan archive, engine, rollover ve GC işlemlerini de aynı dış kilitle koordine edin. Plan dosyalarını el ile silmeyin ve --restart kullanmayın.
+
+## Upstream sözleşmesi
+
+Upstream koordinatörü dört şemada önceki gün 23.30 UTC ve yayın günü 06.30 UTC ingestion döngüleri, dosya keşfi ve commit sonrası katalog güncellemeleri tamamlanınca manifesti atomik olarak üretir. Planlı sıfır dosyalı işler için de başarılı run kaydı gerekir. Loader’ın success kaydı dosya keşfinin ve tarih kapsamının tamamlandığını tek başına ispatlamaz. Manifesti güvenilen upstream hesabı geçici dosyaya yazıp rename ile etkinleştirir ve pipeline hesabına salt okunur erişim verir. Canlı manifest üretimi henüz doğrulanmadı.
+
+Format 1 alanları şunlardır.
+
+- cycle UTC ISO-8601 zamanıdır. Örnek 2026-12-15T06:30:00Z.
+- Pipeline başladığı UTC günü sabitler. Gece yarısı geçilse bile son kontrol aynı döngü gününü kullanır. Yeni ingestion kaydı, değişen manifest veya katalog uyuşmazlığı son kontrolde yayını durdurur.
+- published_at tüm katalog ve DB commit’lerinden sonraki UTC zamandır.
+- schemas tam olarak public, s119, s201 ve s88 anahtarlarını içerir. Her biri run_id, catalog_complete (true), complete_through, latest_file_date, latest_date_file_count alanlarını taşır.
+- complete_through upstream’in o güne kadar olan beklenen kapsamın tamamlandığını doğruladığı tarihtir. latest_file_date ve sayısı şemanın mevcut kataloğunu temsil eder. Bunlar o günkü run’ın işlediği dosya sayısı değildir. Başarılı sıfır dosyalı bir iş eski katalog sınırıyla geçerlidir. Geçmiş dosyası bulunmayan bir şema için güvenli cutoff çıkarılamaz.
+
+En son run kimliği ve UTC zamanları DB’den karşılaştırılır. Başarısız veya devam eden geçerli gün işi, eksik manifest ve katalog uyuşmazlığı işi durdurur. Dört şema için cutoff, ispatlanan tam kapsam ile o şemanın son dosya gününden küçük olanların minimumudur. 11 Aralık’taki veya daha sonraki aktif kesimin öncesine gidilmez. Son dosya tarihi tek başına kapsam kanıtı değildir. Katalog ve hata kayıtları yayından önce tekrar okunur. FDW üzerinde global snapshot garantisi yoktur. Upstream ekip, manifestten sonra yayını etkileyen eşzamanlı yeni loader veya katalog yazımlarını koordineli biçimde önlemelidir. Pipeline son kontrolü ile işaretçinin değişmesi arasındaki pencere buna dahildir.
+
+Geçmiş başarısız run’lar için mevcut archive recovery kanıtı ve denetimi geçerlidir. Son kontrolde DB’deki başarısız satırlar immutable archive kataloğuna karşı okunur. Yeni veya değişmiş hata satırı yayını engeller. s201 run 28, arşivde doğrulanmış recovery kanıtı yoksa yayını engeller. Henüz doğrulanmış kabul edilmemelidir. Approver, replay kapsamını, doğru run kimliklerini ve tarihler ile kategori kapsamını bağımsız doğrulamalıdır. Onaylı belgenin yolu gerekirse INFLATION_RECOVERY_EVIDENCE üzerinden tanımlanır.
+
+## Yapılandırma
+
+Operatör, onaydan sonra mevcut checkout’ta incelenmiş dalı kurar. User unit mevcut wrapper’ı o checkout’tan başlatır. EnvironmentFile, shell genişletmesi yapmadığından aşağıdaki yolları kullanıcı hesabının mutlak yollarıyla doldurun. Dosyaya 0600 izin verin. Kimlik bilgilerini bu dosyaya taşımayın. DB tüneli ve mevcut backend/.env çözümlemesi korunur.
+
+```ini
+INFLATION_RUNTIME=/home/USER/inflation-runtime
+INFLATION_CODE_ROOT=/home/USER/normal-inflation-project
+INFLATION_DB_WORKDIR=/home/USER/normal-inflation-project/backend
+INFLATION_PYTHON=/home/USER/normal-inflation-project/venv/bin/python
+INFLATION_ENGINE_STATE=/home/USER/inflation-runtime/phase47-isolated/production-state
+INFLATION_RESEARCH_ROOT=/home/USER/inflation-runtime/research-daily
+INFLATION_ACTIVE_STATE=/home/USER/inflation-runtime/phase47-isolated/production-state
+INFLATION_ACTIVE_EXPORT=/home/USER/inflation-runtime/dual-method-review/jevons-export.json
+INFLATION_ACTIVE_HISTORY=/home/USER/inflation-runtime/dual-method-review/history.json
+INFLATION_READINESS_MANIFEST=/path/to/upstream/daily-catalog-ready.json
+PRELIMINARY_HEADLINE_POLICY_PATH=/path/to/existing-rms-policy.json
+PRELIMINARY_JEVONS_POLICY_PATH=/path/to/existing-jevons-policy.json
+INFLATION_BASE=2026-11
+INFLATION_MIN_FREE_MIB=256
+INFLATION_ARCHIVE_DISK_MIB=1792
+INFLATION_ENGINE_DISK_MIB=2304
+INFLATION_ENGINE_SCRATCH_MIB=768
+INFLATION_PUBLICATION_SCRATCH_MIB=384
+INFLATION_RESEARCH_BUNDLE_MIB=32
+INFLATION_READINESS_ATTEMPTS=6
+INFLATION_READINESS_DELAY=300
+```
+
+İlk yayına kadar backend mevcut export ve history’yi kullanır. Başarılı atomik bootstrap sonrasında dashboard API için PRELIMINARY_ROLLOVER_ROOT yeni research root’a yöneltilir. Aynı RMS/Jevons politika yollarını koruyun. Service 300 MiB RAM, 0 swap ve %50 CPU ile sınırlıdır. 07.00 UTC Türkiye’de 10.00’dur. Readiness için varsayılan beş aralıkla en fazla 25 dakika beklenir, DB statement timeout ayrıca uygulanır.
+
+## Kurulum ve doğrulama
+
+Aşağıdaki komutlar operatör ve ayrı üretim onayı içindir. Yerel geliştirmede çalıştırılmadı. Önce üretimden ayrı köklerde fixture’larla test edin. Elinizdeki 969 MiB boş alanda bir üretim işinin tamamlanacağı garanti değildir. Disk preflight minimum 256 MiB ve atomik bundle için iki bütçe payı ister. Archive, engine ve export mevcut çalışma/rezerv kontrollerini her aşamada uygular. Retention, bilinen tüm rollover generation’ları, aktif export/history, superseded revizyonlar ve engine manifestlerinin işaret ettiği sürümleri korur. Bu pin’ler nedeniyle alan dolar ve günlük iş güvenle durabilir. Harici başka yayın kökleri varsa önce referansları envantere alın. Otomatik/manuel GC’yi bağımsız çalıştırmayın.
+
+```bash
+cd ~/normal-inflation-project
+git status --short
+git rev-parse HEAD
+df -h ~/inflation-runtime
+bash -n deploy/run-inflation-publication.sh
+systemd-analyze calendar '*-*-* 07:00:00 UTC'
+install -d -m 700 ~/.config/systemd/user
+install -m 644 deploy/systemd/inflation-research.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+# Yalnız readiness/recovery onaylandıktan ve kaynak başlığı doğrulandıktan sonra
+systemctl --user start inflation-research.service
+journalctl --user -u inflation-research.service -n 100
+systemctl --user enable --now inflation-research.timer
+systemctl --user list-timers inflation-research.timer
+```
+
+Başarılı deneme sonrasında yeni current.json’ın tek generation’a işaret ettiğini ve o dizinde hem dashboard.json hem history.json olduğunu kontrol edin. /api/v1/preview/history/research-series?start=2026-10&end=2026-12 yanıtında Kasım’ın her iki kabul edilmiş seviyesini, Aralık cutoff’ını, kapsamı ve yöntemi eski çıktı ile kıyaslayın. Resmî yayına research artifact bağlanmamalıdır. İlk deneme başarısızsa API’yi yeni köke yöneltmeyin.
+
+## Ay değişimi, durdurma ve geri dönüş
+
+Ay değişiminde kapalı aya ait doğrulanmış, committed export ve state ayrı girdiler olmalıdır. Mevcut rollover planı kapanış bekleme süresine ulaşmadan veya kapanış kanıtı doğrulanmadan iş durur. Aynı ağırlık yılı içindeki onaylı geçişte next state/bazı, INFLATION_CLOSING_EXPORT ve INFLATION_CLOSING_STATE ile gerekirse mevcut INFLATION_DRIFT_REVIEW belgesini ayarlayın. Pipeline mevcut activate mekanizmasını çağırır. Kapalı ayı değiştiren günlük aday otomatik onaylanmaz. Aralık–Ocak geçişinde 2027 dosyası açıkça gerekli olsa da dosya tek başına yetmez. Mevcut zincir politikasının yıllık ağırlık uyumluluğunu bağımsız şekilde doğrulayan ayrı geçiş olmadan otomasyon yeni yılı yayımlamaz. Bu, Aralık cutoff’ının geçerli günlük işlerini engellemez.
+
+Bir aşama başarısızsa önceki dashboard/history işaretçisi korunur. Checkpoint var ise aynı pencereye devam edilir. Uyumsuz pencere korunur ve manuel inceleme gerekir. Yanlış yayında önce timer’ı durdurun, sonra mevcut rollback komutunu ya da bootstrap öncesi API yollarını kullanın.
+
+```bash
+systemctl --user disable --now inflation-research.timer
+~/normal-inflation-project/venv/bin/python -m backend.app.services.preliminary_rollover rollback \
+  --root "$RESEARCH_ROOT" --version "$LAST_GOOD_VERSION"
+```
+
+İşaretçi, engine ve archive sürümlerini silmeyin. Geri yükleme tamamlanınca iki politika, Kasım seviyeleri ve cutoff yeniden denetlenmelidir.

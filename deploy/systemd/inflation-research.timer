@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily research inflation at 07:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 UTC
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

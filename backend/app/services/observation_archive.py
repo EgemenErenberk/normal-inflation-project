@@ -167,7 +167,7 @@ def bootstrap_inputs(directory, window, sources, batch_rows):
 
 def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None, timeout=30, batch_rows=8192,
            disk_mib=1536, scratch_mib=768, min_free_mib=256, keep=2, confirm_bootstrap_origin=False,
-           rebaseline_metadata=False, recovery_evidence=None):
+           rebaseline_metadata=False, recovery_evidence=None, protected=()):
     if mode == "exact":
         raise ValueError("Exact incremental extraction is disabled: no verified commit-ordered changes, deletes and metadata history")
     if (mode not in {"full", "recent", "bootstrap", "change-aware"} or not sources or sources - SUPPORTED
@@ -192,7 +192,7 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
         try:
             return _update(root, active_window, sources, mode, recent_days, bootstrap, timeout,
                            batch_rows, DiskBudget(root, disk_mib * MIB, min_free_mib * MIB), scratch_mib, keep,
-                           confirm_bootstrap_origin, rebaseline_metadata, recoveries)
+                           confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected)
         except (Exception, KeyboardInterrupt):
             if mode == "change-aware":
                 cleanup_unsealed_metadata(root / "archive" / ".work")
@@ -210,7 +210,7 @@ def cleanup_unsealed_metadata(work):
 
 
 def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_rows, disk, scratch_mib, keep,
-            confirm_bootstrap_origin, rebaseline_metadata, recoveries):
+            confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected=()):
     start, cpu, started = time.perf_counter(), time.process_time(), stamp()
     archive = root / "archive"
     versions = archive / "versions"
@@ -483,7 +483,7 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     engine.checkpoint(archive / "current.json", {"version": version})
     log("archive_activated", archive_version=version, guarantee=changes["guarantee"])
     shutil.rmtree(work)
-    collect(root, versions, destination, keep)
+    collect(root, versions, destination, keep, protected)
     return {"version": version, "guarantee": changes["guarantee"], "rows_transferred": transferred,
             "postgres_transport": dict(transport), "metadata_rows": metadata_counts,
             "affected_divisions": changes["affected_divisions"], "deleted_partitions": len(changes["deleted_partitions"]),
@@ -600,7 +600,7 @@ def maintenance(root, action, value):
             collect(root, archive / "versions", current, value)
 
 
-def collect(root, versions, current, keep):
+def collect(root, versions, current, keep, protected=()):
     plan = root / ".pending" / "plan.json"
     pin = ((read_json(plan).get("provider") or {}).get("archive") or {}).get("version") if plan.is_file() else None
     paths = sorted((path for path in versions.iterdir() if path != current and re.fullmatch(r"[0-9a-f]{32}", path.name)
@@ -612,7 +612,7 @@ def collect(root, versions, current, keep):
         fallback = next((path for path in paths if read_json(path / "archive.json").get("guarantee")
                          == "full_reconciliation"), None)
     for path in paths[keep - 1:]:
-        if path.name != pin and path != fallback:
+        if path.name != pin and path != fallback and path.name not in protected:
             shutil.rmtree(path)
 
 
@@ -637,6 +637,7 @@ def main():
     parser.add_argument("--scratch-mib", type=int, default=768)
     parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--keep", type=int, default=2)
+    parser.add_argument("--protect-version", action="append", default=[])
     args = parser.parse_args()
     if args.state.resolve().is_relative_to(engine.REPO):
         parser.error("--state must be outside the checkout")
@@ -650,7 +651,8 @@ def main():
                         batch_rows=args.batch_rows, disk_mib=args.disk_mib, scratch_mib=args.scratch_mib,
                         min_free_mib=args.min_free_mib, keep=args.keep, confirm_bootstrap_origin=args.confirm_bootstrap_origin,
                         rebaseline_metadata=args.rebaseline_metadata,
-                        recovery_evidence=read_json(args.recovery_evidence) if args.recovery_evidence else None)
+                        recovery_evidence=read_json(args.recovery_evidence) if args.recovery_evidence else None,
+                        protected=set(args.protect_version))
     elif args.action in {"rollback", "gc"}:
         if args.action == "rollback" and not args.version:
             parser.error("rollback requires --version")

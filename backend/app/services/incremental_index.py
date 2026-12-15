@@ -171,7 +171,7 @@ def inode_size(root):
     return usage((root,))[root.name]
 
 
-def prune_versions(versions, active, keep):
+def prune_versions(versions, active, keep, protected=()):
     if active is None:
         return
     complete = sorted((path for path in versions.iterdir() if path.is_dir() and re.fullmatch(r"[a-f0-9]{32}", path.name)
@@ -179,6 +179,8 @@ def prune_versions(versions, active, keep):
                        and read_json(path / "state.json").get("status") == "complete"),
                       key=lambda path: ((path / "state.json").stat().st_mtime_ns, path.name), reverse=True)
     for path in complete[keep - 1:]:
+        if path.name in protected:
+            continue
         shutil.rmtree(path)
         log("engine_version_removed", version=path.name)
 
@@ -199,7 +201,8 @@ def recover_commit(pending, versions, previous):
 
 
 def reconcile(root, prepare, *, base, until, batch_rows=8192, partition_rows=16000,
-              scratch_mib=768, disk_mib=2048, force=False, min_free_mib=256, keep_versions=2, restart=False):
+              scratch_mib=768, disk_mib=2048, force=False, min_free_mib=256, keep_versions=2, restart=False,
+              protected=()):
     if min(batch_rows, partition_rows, scratch_mib, disk_mib, keep_versions) < 1 or min_free_mib < 0:
         raise ValueError("Invalid resource limits")
     if until < pd.Period(base, freq="M").start_time.date():
@@ -207,11 +210,11 @@ def reconcile(root, prepare, *, base, until, batch_rows=8192, partition_rows=160
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         return _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib,
-                          force, min_free_mib, keep_versions, restart)
+                          force, min_free_mib, keep_versions, restart, protected)
 
 
 def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_mib, disk_mib,
-               force, min_free_mib, keep, restart):
+               force, min_free_mib, keep, restart, protected=()):
     wall, cpu = time.perf_counter(), time.process_time()
     pending = root / ".pending"
     pointer = root / "current.json"
@@ -248,7 +251,7 @@ def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_m
     pending.mkdir(exist_ok=True)
     if not plan.exists():
         checkpoint(plan, identity)
-    prune_versions(versions, previous, keep)
+    prune_versions(versions, previous, keep, protected)
     disk = DiskBudget(root, disk_mib * MIB, min_free_mib * MIB)
     disk.context = {"phase": "extraction"}
     # No unfinished calculation output is eligible for reuse.
@@ -408,7 +411,7 @@ def _reconcile(root, prepare, base, until, batch_rows, partition_rows, scratch_m
     os.replace(pending / "current.json", pointer)
     sync_dir(root)
     published = finish(version, "complete")
-    prune_versions(versions, versions / version, keep)
+    prune_versions(versions, versions / version, keep, protected)
     published["persistent_bytes"] = inode_size(versions)
     return published
 
@@ -663,6 +666,7 @@ def main(argv=None):
     parser.add_argument("--disk-mib", type=int, default=2048)
     parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--keep-versions", type=int, default=2)
+    parser.add_argument("--protect-version", action="append", default=[])
     parser.add_argument("--restart", action="store_true", help="Replace pending checkpoints with a fresh snapshot")
     parser.add_argument("--full", action="store_true", help="Recalculate all canonical divisions for comparison")
     args = parser.parse_args(argv)
@@ -684,7 +688,8 @@ def main(argv=None):
                                     args.timeout, args.batch_rows, args.scratch_mib)
     result = reconcile(args.state, prepare, base=args.base, until=args.until, batch_rows=args.batch_rows,
                        partition_rows=args.partition_rows, scratch_mib=args.scratch_mib, disk_mib=args.disk_mib,
-                       force=args.full, min_free_mib=args.min_free_mib, keep_versions=args.keep_versions, restart=args.restart)
+                       force=args.full, min_free_mib=args.min_free_mib, keep_versions=args.keep_versions,
+                       restart=args.restart, protected=set(args.protect_version))
     print(json.dumps(result, indent=2), flush=True)
 
 
