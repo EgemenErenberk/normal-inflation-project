@@ -12,6 +12,13 @@ import type {
   Retailer,
 } from '@/types'
 
+/** Main COICOP group with its basket weight, for filters (GET /category-reference). */
+export interface CategoryOption {
+  code: string
+  name: string
+  weight: number
+}
+
 /** Contract implemented by both the mock and the FastAPI-backed service. */
 export interface InflationApi {
   getMeta(): Promise<PlatformMeta>
@@ -24,4 +31,5 @@ export interface InflationApi {
   getPrices(query: PriceQuery): Promise<ProductPrice[]>
   getProductHistory(productId: string, range: DateRange): Promise<ProductHistory>
   getDataSources(): Promise<DataSource[]>
+  getCategoryReference(): Promise<CategoryOption[]>
 }

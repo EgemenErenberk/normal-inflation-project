@@ -1,6 +1,6 @@
 import { apiGet } from './apiClient'
 import type { InflationApi } from './types'
-import { getLiveCategories, getLiveCategory, getLiveSummary, getLiveTrend } from './liveInflation'
+import { getLiveCategories, getLiveCategory, getLiveSummary, getLiveTrend, readCategoryReference } from './liveInflation'
 
 /**
  * FastAPI implementation. Endpoint paths are the agreed contract;
@@ -28,4 +28,5 @@ export const httpApi: InflationApi = {
   getProductHistory: (productId, range) =>
     apiGet(`/products/${encodeURIComponent(productId)}/history`, { start: range.start, end: range.end }),
   getDataSources: () => apiGet('/sources'),
+  getCategoryReference: () => readCategoryReference(),
 }

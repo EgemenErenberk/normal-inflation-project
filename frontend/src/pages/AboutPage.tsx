@@ -68,10 +68,12 @@ export function AboutPage() {
               </div>
             ))}
           </dl>
-          <p className="border-t border-border px-5 py-3 text-xs leading-relaxed text-subtle">
-            Gerçek verilere geçmek için <code className="num text-ink">VITE_USE_MOCK_DATA=false</code> ve{' '}
-            <code className="num text-ink">VITE_API_BASE_URL</code> değişkenlerini tanımlayın.
-          </p>
+          {env.useMockData && (
+            <p className="border-t border-border px-5 py-3 text-xs leading-relaxed text-subtle">
+              Gerçek verilere geçmek için <code className="num text-ink">VITE_USE_MOCK_DATA=false</code> ve{' '}
+              <code className="num text-ink">VITE_API_BASE_URL</code> değişkenlerini tanımlayın.
+            </p>
+          )}
         </Card>
       </div>
     </div>

@@ -206,4 +206,5 @@ export const mockApi: InflationApi = {
   },
 
   getDataSources: () => delay(DATA_SOURCES),
+  getCategoryReference: () => delay(COICOP_CATEGORIES.map(({ code, name, weight }) => ({ code, name, weight }))),
 }
