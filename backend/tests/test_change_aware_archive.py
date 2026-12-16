@@ -107,6 +107,33 @@ def test_month_rollover_reuses_committed_overlap(tmp_path, catalog):
     assert archive.resolve_version(old / "archive") == seed
 
 
+def test_retention_contract_updates_old_archive_and_reuses_engine(tmp_path, catalog, monkeypatch):
+    from backend.app.services.retention_contract import PHASE_410
+
+    configuration = engine.configuration
+
+    def old_configuration(base):
+        config = configuration(base)
+        config["input_contract"]["incremental_index.py"] = sorted(PHASE_410)[-1]
+        return config
+
+    with monkeypatch.context() as old:
+        old.setattr(engine, "configuration", old_configuration)
+        update(tmp_path)
+        provider = archive.engine_provider(tmp_path, "current", BASE, END, allow_change_aware_preview=True)
+        first = engine.reconcile(tmp_path, provider, base=BASE, until=END, scratch_mib=16, disk_mib=64)
+
+    _, _, calls, _, _ = catalog
+    calls.clear()
+    archived = update(tmp_path)
+    assert archived["status"] == "unchanged"
+    assert calls == []
+    provider = archive.engine_provider(tmp_path, "current", BASE, END, allow_change_aware_preview=True)
+    result = engine.reconcile(tmp_path, provider, base=BASE, until=END, scratch_mib=16, disk_mib=64)
+    assert result["version"] == first["version"]
+    assert not result["calculated"]
+
+
 @pytest.fixture()
 def recovery(tmp_path, catalog):
     root = tmp_path / "state"

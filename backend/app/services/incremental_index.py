@@ -143,6 +143,10 @@ PRE_COMPRESSION_INPUTS = {
 def compatible_compression_config(saved, current):
     if saved == current:
         return True
+    from .retention_contract import compatible_retention_config
+
+    if compatible_retention_config(saved, current):
+        return True
     contract = saved.get("input_contract", {})
     if not all(contract.get(name) in digests for name, digests in PRE_COMPRESSION_INPUTS.items()):
         return False

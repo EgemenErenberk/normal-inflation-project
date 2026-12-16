@@ -8,6 +8,7 @@ from backend.app.services import incremental_index as engine
 from backend.app.services import observation_archive as archive
 from backend.app.services import postgres_index as pg
 from backend.app.services.index_checkpoints import DiskBudget, MIB, inventory
+from backend.app.services.retention_contract import COMPATIBILITY_FIX, DAILY_RETENTION, PHASE_410
 from scripts.profile_streaming_replay import benchmark
 from test_change_aware_archive import assert_calculation_parity
 
@@ -58,6 +59,27 @@ def test_previous_compression_contract_is_compatible_without_relaxing_other_inpu
     assert engine.compatible_compression_config(prior, current)
     prior["input_contract"]["product_index.py"] = "changed"
     assert not archive.compatible_archive_config(prior, current)
+
+
+@pytest.mark.parametrize("baseline", sorted(PHASE_410 | DAILY_RETENTION))
+def test_retention_contract_only_accepts_reviewed_source_identities(baseline):
+    name = "incremental_index.py"
+    current = engine.configuration("2026-11")
+    assert current["input_contract"][name] in COMPATIBILITY_FIX
+    prior = current | {"input_contract": current["input_contract"] | {name: baseline}}
+    deployed = current | {"input_contract": current["input_contract"] | {name: sorted(DAILY_RETENTION)[0]}}
+    unknown = current | {"input_contract": current["input_contract"] | {name: "0" * 64}}
+    for compatible in (engine.compatible_compression_config, archive.compatible_archive_config):
+        assert compatible(prior, current)
+        if baseline in PHASE_410:
+            assert compatible(prior, deployed)
+        assert not compatible(unknown, current)
+        assert not compatible(prior, unknown)
+        assert not compatible(current, prior)
+        assert not compatible(prior | {"settings": prior["settings"] | {"reference": "2026-12"}}, current)
+        assert not compatible(prior | {"methodology": "unreviewed"}, current)
+        assert not compatible(prior | {"input_contract": prior["input_contract"] | {"product_index.py": "changed"}},
+                              current)
 
 
 def test_chunk_reuse_before_interruption_and_full_reconciliation(tmp_path):
