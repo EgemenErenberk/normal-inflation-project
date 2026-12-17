@@ -1,0 +1,11 @@
+product_key,product_name,coicop_code,price,obs_date,source,unit,currency
+A1,Apples,01,40,2026-10-01,shop,kg,TRY
+A1,Apples,01,60,2026-10-20,shop,kg,TRY
+A1,Red apples,01,50,2026-11-01,shop,kg,TRY
+A1,Red apples,01,60,2026-11-15,shop,kg,TRY
+A1,Red apples,01,60,2026-11-15,shop,kg,TRY
+A2,Milk,01,20,2026-10-17,shop,L,TRY
+A2,Milk,01,18,2026-11-17,shop,L,TRY
+A3,Tickets,07,100,2026-10-10,shop,adet,TRY
+A3,Tickets,07,121,2026-11-30,shop,adet,TRY
+A3,Tickets,07,999,2026-12-01,shop,adet,TRY

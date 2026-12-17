@@ -1,5 +1,7 @@
 # Enflasyon Hesaplama Projesi
 
+Gerçek PostgreSQL verisiyle yerel demo, kapsam raporu ve pilot doğrulaması için [gerçek veri demo kılavuzuna](docs/real-data-demo.md) bakın.
+
 ## Teknoloji Yığını ve Mimari
 * **Veri İşleme & Hesaplama Motoru:** Python (Pandas, NumPy)
 * **Backend API:** FastAPI (Python)

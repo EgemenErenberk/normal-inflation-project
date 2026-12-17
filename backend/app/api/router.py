@@ -1,0 +1,175 @@
+"""Main API router for the Inflation Research backend.
+It aggregates sub-routers and provides versioned endpoints under ``/api/v1``.
+"""
+
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from ..database import get_db, settings
+from ..schemas import (
+    DataSourceOut,
+    PlatformMetaOut,
+    ProductHistoryOut,
+    ProductPriceOut,
+    RetailerOut,
+)
+from ..services import market_data, preliminary_inflation
+
+router = APIRouter()
+DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+REPO_ROOT = DATA_DIR.parent
+
+
+@router.get("/category-reference", tags=["reference"])
+def read_category_reference(parent: str | None = None):
+    weights = pd.read_csv(DATA_DIR / "weights" / "2026_weights.csv", dtype={"code": str})
+    selected = weights.level.eq(2) if parent is None else weights.code.str.startswith(parent) & weights.level.gt(2)
+    return weights.loc[selected, ["code", "name_tr", "weight_pct"]].rename(
+        columns={"name_tr": "name", "weight_pct": "weight"}
+    ).to_dict(orient="records")
+
+
+@router.get("/inflation/coverage", tags=["inflation"])
+def read_inflation_coverage():
+    path = REPO_ROOT / "docs" / "coverage-2026.csv"
+    if not path.is_file():
+        return []
+    audit = pd.read_csv(path, dtype={"group": str, "status": str})
+    return audit.astype(object).where(audit.notna(), None).to_dict(orient="records")
+
+
+@router.get("/inflation/preliminary", tags=["inflation"],
+            response_model=list[preliminary_inflation.PreliminaryComparison])
+def read_preliminary_inflation(start: str, end: str):
+    start_month = market_data._parse_year_month(start)
+    end_month = market_data._parse_year_month(end)
+    if start_month > end_month:
+        raise HTTPException(422, "Başlangıç dönemi bitiş döneminden sonra olamaz")
+    try:
+        return preliminary_inflation.read_comparisons(settings.PRELIMINARY_BASKET_PATH, start_month, end_month)
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, "Öncü hesaplama çıktısı okunamadı.") from error
+
+
+@router.get("/inflation", tags=["inflation"])
+def read_inflation(
+    start: str,
+    end: str,
+    category: str = Query(default="headline", pattern=r"^(headline|(?:0[1-9]|1[0-3])\d{0,3})$"),
+):
+    start_month = market_data._parse_year_month(start)
+    end_month = market_data._parse_year_month(end)
+    if start_month > end_month:
+        raise HTTPException(422, "Başlangıç dönemi bitiş döneminden sonra olamaz")
+    start, end = start_month.strftime("%Y-%m"), end_month.strftime("%Y-%m")
+    if not settings.BASKET_INDEX_PATH or not Path(settings.BASKET_INDEX_PATH).is_file():
+        return {"basePeriod": None, "status": "unavailable", "series": []}
+    basket = pd.read_parquet(settings.BASKET_INDEX_PATH)
+    rows = basket.loc[
+        basket.code.eq(category) & basket.period.between(start, end)
+    ].sort_values("period").copy()
+    group_codes = {group["code"] for group in read_category_reference()}
+    available = basket.loc[basket.code.isin(group_codes) & basket["index"].notna()]
+    by_period = available.groupby("period")["code"].agg(set).to_dict()
+    rows["missing_groups"] = rows["period"].map(
+        lambda period: sorted(group_codes - by_period.get(period, set()))
+    )
+    rows["status"] = rows["index"].notna().map({True: "provisional", False: "incomplete"})
+    return {
+        "basePeriod": basket["base_period"].iloc[0] if len(basket) else None,
+        "status": "provisional",
+        "itemWeightRule": "equal_within_subclass",
+        "requiresFullCoverage": True,
+        "inputGroups": basket["input_groups"].iloc[0].split(",") if len(basket) and "input_groups" in basket else [],
+        "series": rows.astype(object).where(rows.notna(), None).to_dict(orient="records"),
+    }
+
+
+@router.get("/reference/coicop", tags=["reference"])
+async def get_coicop_hierarchy():
+    """Return the TÜİK COICOP classification hierarchy from CSV."""
+    repo_root = Path(__file__).resolve().parents[3]
+    csv_path = repo_root / "data" / "coicop_hierarchy.csv"
+    if not csv_path.is_file():
+        raise HTTPException(status_code=500, detail="CSV file not found")
+    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, na_filter=False)
+    return df.to_dict(orient="records")
+
+
+@router.get("/reference/weights", tags=["reference"])
+async def get_weights():
+    """Return 2026 TÜİK CPI expenditure weights from CSV."""
+    repo_root = Path(__file__).resolve().parents[3]
+    csv_path = repo_root / "data" / "weights" / "2026_weights.csv"
+    if not csv_path.is_file():
+        raise HTTPException(status_code=500, detail="CSV file not found")
+    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, na_filter=False)
+    return df.to_dict(orient="records")
+
+
+@router.get("/meta", response_model=PlatformMetaOut, tags=["market"])
+def read_meta(db: Session = Depends(get_db)):
+    """Return available dataset date range and latest ingestion timestamp."""
+    return market_data.get_meta(db)
+
+
+@router.get("/retailers", response_model=list[RetailerOut], tags=["market"])
+def read_retailers(db: Session = Depends(get_db)):
+    """Return retailers and city-level price providers."""
+    return market_data.get_retailers(db)
+
+
+@router.get("/cities", response_model=list[str], tags=["market"])
+def read_cities(db: Session = Depends(get_db)):
+    """Return covered city names."""
+    return market_data.get_cities(db)
+
+
+@router.get("/sources", response_model=list[DataSourceOut], tags=["market"])
+def read_sources(db: Session = Depends(get_db)):
+    """Return ingestion source statuses, record counts, and freshness."""
+    return market_data.get_sources(db)
+
+
+@router.get("/prices", response_model=list[ProductPriceOut], tags=["market"])
+def read_prices(
+    start: Optional[str] = Query(default=None, description="Start period YYYY-MM"),
+    end: Optional[str] = Query(default=None, description="End period YYYY-MM"),
+    retailer_id: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    city: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=10000),
+    db: Session = Depends(get_db),
+):
+    """Return product-level prices and period changes matching optional filters."""
+    return market_data.get_prices(
+        db=db,
+        start=start,
+        end=end,
+        retailer_id=retailer_id,
+        category=category,
+        city=city,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/products/{product_id}/history", response_model=ProductHistoryOut, tags=["market"])
+def read_product_history(
+    product_id: str,
+    start: Optional[str] = Query(default=None, description="Start period YYYY-MM"),
+    end: Optional[str] = Query(default=None, description="End period YYYY-MM"),
+    db: Session = Depends(get_db),
+):
+    """Return dated price observations for a single product."""
+    return market_data.get_product_history(db=db, product_id=product_id, start=start, end=end)
+
+
+api_router = router
