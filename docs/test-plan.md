@@ -38,3 +38,23 @@ Bu belge, platformun uçtan uca doğrulanması için gereken 11 test kategorisin
 
 ## 5. Raporlama
 Tüm test sonuçları haftalık gate'lerde (6 Ara, 13 Ara) güncellenir ve final test raporu **18 Aralık** tarihinde `docs/test-report.md` (QA-07) olarak yayınlanır.
+
+---
+
+## Güncel Kapsam ve Yeni Test Senaryoları (v2 — Aralık 2026)
+
+### Otomatik Test Durumu (Referans)
+- **Backend:** 183 başarılı test (15 harici kaynak gerektiren test atlandı)
+- **Frontend:** 12 başarılı test + production build doğrulandı
+
+### Yeni Manuel / E2E Doğrulama Maddeleri
+1. **Araştırma Endeksi (Baz Ekim 2026 = 100):**
+   - Birincil yöntem (Jevons) ve alternatif tahmin (RMS) değerlerinin tutarlı gösterilmesi.
+   - Kapanmış dönemler (düz çizgi) ile geçici dönemlerin (kesikli çizgi) grafikte ayrışması.
+2. **Dönem ve Eksik Veri Kontrolleri:**
+   - `3 Ay`, `6 Ay`, `1 Yıl`, `2 Yıl`, `3 Yıl` filtrelerinin hatasız çalışması.
+   - Veri olmayan veya tamamlanmamış dönemlerin `0` yerine boş/uyarı (`—`) olarak gösterilmesi.
+3. **Tarih Ayrımı:**
+   - *Son veri alımı*, *Son başarılı hesaplama* ve *Veri kesimi* tarihlerinin ekranda ayrı ayrı ve doğru gösterilmesi.
+4. **Günlük Otomasyon Sonrası Takip (Beklemede):**
+   - `systemd` timer devreye alındığında *Son başarılı hesaplama* ve *Veri kesimi* tarihlerinin otomatik ilerlediğinin doğrulanması.
