@@ -2,6 +2,7 @@ from collections import defaultdict
 from copy import deepcopy
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 import sqlite3
 
 import pandas as pd
@@ -238,6 +239,77 @@ def test_recovery_evidence_fails_closed(recovery, issue, message):
         perform()
     assert current(root).name == first
     assert not list((root / "archive" / ".work").glob("ingestion-*.sqlite"))
+
+
+def test_provisional_recovery_replays_once_then_requires_independent_verification(catalog, recovery):
+    root, first, document, perform = recovery
+    values, _, calls, _, _ = catalog
+    for _, run in values["runs"][:2]:
+        run.update(started_at="2020-01-01T00:00:00Z", finished_at="2020-01-01T01:00:00Z")
+    cutoff = date(2026, 12, 4)
+    result = perform(approved=False, until=cutoff, recovery_mode="provisional")
+    published = current(root)
+    assert published.name == result["version"] and published.name != first
+    entries = archive.validate(published)["provisional_ingestion_recoveries"]
+    assert [(entry["rows"][0][1], entry["rows"][1][1]) for entry in entries] == [("127", "129"), ("128", "129")]
+    assert all(not entry["coverage_verified"] and not entry["catalog_completed"] for entry in entries)
+    scopes = read_json(published / "changes.json")["refreshed_scopes"]
+    assert all(scopes[code]["from"] == "2026-10-01" for code in ("07", "08"))
+    calls.clear()
+    assert perform(approved=False, until=cutoff, recovery_mode="provisional")["status"] == "unchanged"
+    assert calls == []
+    with pytest.raises(ValueError, match="independent verification"):
+        perform(approved=False, until=cutoff)
+    assert current(root) == published
+    reviewed = perform(until=cutoff)
+    marker = archive.validate(current(root))
+    assert reviewed["version"] != published.name and "provisional_ingestion_recoveries" not in marker
+    assert marker["ingestion_recoveries"][0]["proof"] == document["recoveries"][0]
+    assert archive.validate(published)["provisional_ingestion_recoveries"] == entries
+
+
+@pytest.mark.parametrize("unfinished", [False, True])
+def test_provisional_recovery_rejects_new_unresolved_ingestion(catalog, recovery, unfinished):
+    root, first, _, perform = recovery
+    values, _, _, _, _ = catalog
+    for _, run in values["runs"][:2]:
+        run.update(started_at="2020-01-01T00:00:00Z", finished_at="2020-01-01T01:00:00Z")
+    now = datetime.now(timezone.utc)
+    values["runs"].append(("s88", {"id": 44, "status": "failed",
+                                    "started_at": (now - timedelta(minutes=2)).isoformat(),
+                                    "finished_at": None if unfinished else now.isoformat()}))
+    with pytest.raises(ValueError, match="unfinished|invalid timestamp|no subsequent"):
+        perform(approved=False, recovery_mode="provisional")
+    assert current(root).name == first
+
+
+def test_provisional_recovery_rejects_metadata_drift(catalog, recovery):
+    root, first, _, perform = recovery
+    values, _, _, mutate, _ = catalog
+    for _, run in values["runs"][:2]:
+        run.update(started_at="2020-01-01T00:00:00Z", finished_at="2020-01-01T01:00:00Z")
+    mutate.extend([None, lambda: values["files"][0][1].update(blob_sha="changed-during-replay")])
+    with pytest.raises(ValueError, match="metadata changed"):
+        perform(approved=False, recovery_mode="provisional")
+    assert current(root).name == first
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_provisional_release_accepts_only_known_prior_catalog_hash(tmp_path, catalog, monkeypatch, approved):
+    real_digest = archive.digest_file
+    original = sorted(archive.STRICT_CATALOG_CONTRACTS)[0] if approved else "0" * 64
+    with monkeypatch.context() as baseline:
+        baseline.setattr(archive, "digest_file", lambda path:
+                          original if path == Path(archive.ingestion_metadata.__file__) else real_digest(path))
+        initial = update(tmp_path)["version"]
+    _, _, calls, _, _ = catalog
+    calls.clear()
+    if approved:
+        assert update(tmp_path)["status"] == "unchanged"
+    else:
+        with pytest.raises(ValueError, match="Incompatible ingestion metadata"):
+            update(tmp_path)
+    assert current(tmp_path).name == initial and calls == []
 
 
 def test_recovery_rejects_new_and_modified_failures(catalog, recovery):

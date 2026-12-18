@@ -119,7 +119,9 @@ class PeriodResult(BaseModel):
 
 def result_digest(headline, categories, indices, provenance, review):
     payload = {"headline": headline.model_dump(
-                   mode="json", exclude={name for name in ("link_evidence", "jevons", "research_weights") if getattr(headline, name) is None}),
+                   mode="json", exclude={name for name in ("link_evidence", "jevons", "research_weights",
+                                                           "provisional_ingestion_recoveries")
+                                         if getattr(headline, name) is None}),
                "categories": {code: row.model_dump(mode="json") for code, row in categories.items()},
                "indices": {code: row.model_dump(mode="json", exclude_none=True) for code, row in indices.items()},
                "provenance": provenance.model_dump(
@@ -198,6 +200,9 @@ def imported_records(source: DashboardExport, index_review=None, *, export_sha25
     provenance_fields = source.model_dump(exclude={"comparisons", "categories", "validated_indices"})
     for headline in source.comparisons:
         month = pd.Period(headline.current, freq="M")
+        if (headline.provisional_ingestion_recoveries != source.provisional_ingestion_recoveries
+                or (headline.provisional_ingestion_recoveries and source.validated_indices.get(headline.current))):
+            raise ValueError(f"Invalid provisional ingestion provenance for {month}")
         weights = headline.research_weights
         if weights and ((weights.year, weights.identity) != (source.weight_year, source.weight_version)
                         or weights.year != month.year - int(previous_year_preview(headline))
@@ -231,7 +236,8 @@ def imported_records(source: DashboardExport, index_review=None, *, export_sha25
                                                       digest=digest, provenance=provenance, index_review=review,
                                                       headline_closed=headline.status == "provisional"
                                                       and headline.engine_month_complete is True
-                                                      and not previous_year_preview(headline)))
+                                                      and not previous_year_preview(headline)
+                                                      and not headline.provisional_ingestion_recoveries))
 
 
 def category_regressed(old, new):
@@ -254,7 +260,7 @@ def index_identity(index):
 
 def link_token(record, series):
     row = record.headline if series == "headline" else record.categories[series]
-    payload = [row.model_dump(mode="json", exclude={"jevons", "research_weights"} | (
+    payload = [row.model_dump(mode="json", exclude={"jevons", "research_weights", "provisional_ingestion_recoveries"} | (
                               {"link_evidence"} if series == "headline" and row.link_evidence is None else set())),
                record.revision.provenance.model_dump(mode="json", exclude={"export_sha256"}),
                record.indices[series].model_dump(mode="json")]
@@ -262,7 +268,7 @@ def link_token(record, series):
 
 
 def closed_relative(record, series):
-    if previous_year_preview(record.headline):
+    if previous_year_preview(record.headline) or record.headline.provisional_ingestion_recoveries:
         return None
     if record.headline.status != "provisional":
         return None
@@ -327,6 +333,8 @@ def import_export(source_path, history_path, *, review_path=None, initialize=Fal
             if previous is not None:
                 if previous.revision.digest == record.revision.digest:
                     continue
+                if record.headline.provisional_ingestion_recoveries and previous.revision.headline_closed is not False:
+                    raise ValueError(f"Provisional recovery cannot replace a closed or unclassified result for {month}")
                 old, new = previous.revision.provenance, record.revision.provenance
                 enrichment = (enrich_jevons and previous.headline.jevons is None and record.headline.jevons is not None
                               and record.headline.jevons.monthly_pct is not None

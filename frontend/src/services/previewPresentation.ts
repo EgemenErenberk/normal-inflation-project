@@ -15,8 +15,9 @@ export function previewStatus(status: PreliminaryComparison['status'], closed?: 
   return 'Karşılaştırılabilir sonuç yok'
 }
 
-export function headlineLevelLabel(status: string) {
+export function headlineLevelLabel(status: string, hasRecoveryDependencies = false) {
   return status === 'accepted_closed' ? 'Kabul edilen kapanış seviyesi'
+    : status === 'provisional' && hasRecoveryDependencies ? 'Geçici seviye · doğrulanmamış veri kurtarmasına bağlı'
     : status === 'provisional' ? 'Geçici seviye · sonraki aya baz oluşturmaz' : 'Seviye kullanılamıyor'
 }
 

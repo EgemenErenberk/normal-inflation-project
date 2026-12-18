@@ -28,8 +28,14 @@ export function HeadlineSeriesChart({ points, methodLabel }: { points: HeadlineS
                 { label: 'Endeks seviyesi', value: formatNumber(point.level, 2), color: CHART_COLORS.navy },
                 { label: 'Ortak kapsam', value: formatPercent(point.coverage_pct), color: CHART_COLORS.muted },
                 { label: 'Veri kesimi', value: point.observation_cutoff ? formatDate(point.observation_cutoff) : '—', color: CHART_COLORS.muted },
+                ...(point.recovery_dependencies?.length ? [{
+                  label: 'Doğrulanmamış kurtarmalar',
+                  value: point.recovery_dependencies.map((run) => `${run.schema_name} ${run.failed_run_id} → ${run.recovery_run_id}`).join(' · '),
+                  color: CHART_COLORS.accent,
+                }] : []),
               ]}
-              footer={point.status === 'unavailable' ? headlineLevelReason(point.reason) : headlineLevelLabel(point.status)} />
+              footer={point.status === 'unavailable' ? headlineLevelReason(point.reason)
+                : headlineLevelLabel(point.status, !!point.recovery_dependencies?.length)} />
           }} />
           <Line type="linear" dataKey="closed" stroke={CHART_COLORS.navy} strokeWidth={2}
             connectNulls={false} dot={{ r: 3 }} isAnimationActive={false} />

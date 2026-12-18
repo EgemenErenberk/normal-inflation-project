@@ -23,6 +23,11 @@ SUPPORTED = offline_index.ALL_CODES
 SUCCESS = {"ok", "no_classified_prices"}
 CHANGE_AWARE = "metadata_change_aware_preview"
 ARCHIVE_COMPRESSION_LEVEL = 6
+# The prior catalog has the same format and exact comparison semantics.
+STRICT_CATALOG_CONTRACTS = {
+    "b6efb245c019a4e1a5e9dba607c64d231f809a1aed05eec9820a0280291135e6",
+    "63a88cfcd2dde92542140565bdf03fdb86b586e994d4d9edcaf33bef6904d703",
+}
 # Phase 4.6 used the metadata module's file digest as its input contract.
 # Only the run-planning policy changed. Both line endings represent the same v2 catalog.
 PRIOR_METADATA_CONTRACTS = {
@@ -108,7 +113,8 @@ def validate(version, *, physical=True, candidate_id=None):
     changes = read_json(version / "changes.json")
     if (changes["version"] != marker["version"] or changes["guarantee"] != marker["guarantee"]
             or digest_file(version / "changes.json") != marker["changes_sha256"]
-            or changes.get("ingestion_recoveries", []) != marker.get("ingestion_recoveries", [])):
+            or changes.get("ingestion_recoveries", []) != marker.get("ingestion_recoveries", [])
+            or changes.get("provisional_ingestion_recoveries", []) != marker.get("provisional_ingestion_recoveries", [])):
         raise ValueError("Archive change manifest mismatch")
     parts = daily_parts(inputs)
     if {"/".join(key) for key in parts} != marker["partitions"].keys():
@@ -167,7 +173,8 @@ def bootstrap_inputs(directory, window, sources, batch_rows):
 
 def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None, timeout=30, batch_rows=8192,
            disk_mib=1536, scratch_mib=768, min_free_mib=256, keep=2, confirm_bootstrap_origin=False,
-           rebaseline_metadata=False, recovery_evidence=None, protected=(), rollover_seed=None):
+           rebaseline_metadata=False, recovery_evidence=None, protected=(), rollover_seed=None,
+           recovery_mode="strict"):
     if mode == "exact":
         raise ValueError("Exact incremental extraction is disabled: no verified commit-ordered changes, deletes and metadata history")
     if (mode not in {"full", "recent", "bootstrap", "change-aware"} or not sources or sources - SUPPORTED
@@ -180,6 +187,8 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
         raise ValueError("Metadata rebaseline applies only to change-aware mode")
     if recovery_evidence is not None and mode != "change-aware":
         raise ValueError("Ingestion recovery evidence applies only to change-aware mode")
+    if recovery_mode not in {"strict", "provisional"} or (recovery_mode == "provisional" and mode != "change-aware"):
+        raise ValueError("Provisional ingestion recovery requires change-aware mode")
     if rollover_seed is not None and mode != "change-aware":
         raise ValueError("Rollover seed requires change-aware mode")
     recoveries = ingestion_recovery.parse(recovery_evidence) if recovery_evidence is not None else []
@@ -190,11 +199,11 @@ def update(root, base, until, sources, *, mode, recent_days=None, bootstrap=None
         raise ValueError("Bootstrap source and destination must be disjoint")
     active_window = window_for(base, until)
     root.mkdir(parents=True, exist_ok=True)
-    with engine.exclusive(root):
+    with engine.exclusive(root), ingestion_recovery.catalog_mode(recovery_mode):
         try:
             return _update(root, active_window, sources, mode, recent_days, bootstrap, timeout,
                            batch_rows, DiskBudget(root, disk_mib * MIB, min_free_mib * MIB), scratch_mib, keep,
-                           confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected, rollover_seed)
+                           confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected, rollover_seed, recovery_mode)
         except (Exception, KeyboardInterrupt):
             if mode == "change-aware":
                 cleanup_unsealed_metadata(root / "archive" / ".work")
@@ -212,7 +221,8 @@ def cleanup_unsealed_metadata(work):
 
 
 def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_rows, disk, scratch_mib, keep,
-            confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected=(), rollover_seed=None):
+            confirm_bootstrap_origin, rebaseline_metadata, recoveries, protected=(), rollover_seed=None,
+            recovery_mode="strict"):
     start, cpu, started = time.perf_counter(), time.process_time(), stamp()
     archive = root / "archive"
     versions = archive / "versions"
@@ -240,6 +250,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         raise ValueError("Archive window or source scope conflicts with current generation")
     if mode == "recent" and not prior:
         raise ValueError("Recent extraction requires a validated full or bootstrapped archive")
+    if prior and prior.get("provisional_ingestion_recoveries") and mode != "change-aware":
+        raise ValueError("Provisional recovery can only be resolved through change-aware reconciliation")
     cutoff = date.fromisoformat(window["until"])
     refresh = window["from"]
     if mode == "recent":
@@ -263,15 +275,21 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         identity["rebaseline_metadata"] = rebaseline_metadata
         if recoveries:
             identity["recovery_evidence"] = recoveries
+        if recovery_mode == "provisional":
+            identity["recovery_mode"] = recovery_mode
         if seeded:
             identity["rollover_seed"] = str(previous)
     plan = work / "plan.json"
     old_plan = read_json(plan) if plan.is_file() else {}
+    if (recovery_mode == "strict" and old_plan.get("metadata_contract") in STRICT_CATALOG_CONTRACTS
+            and "metadata_contract" in identity):
+        old_plan = old_plan | {"metadata_contract": identity["metadata_contract"]}
     sealed_plan = (work / "fresh.json").is_file()
     compatible_seal = (sealed_plan and compatible_archive_config(old_plan.get("configuration", {}), config)
                        and (old_plan | {"configuration": config}) == identity)
     if work.exists() and old_plan != identity and not compatible_seal:
-        if ((recoveries or old_plan.get("recovery_evidence")) and (work / "fresh.json").exists()
+        if ((recoveries or old_plan.get("recovery_evidence") or recovery_mode == "provisional"
+             or old_plan.get("recovery_mode") == "provisional") and (work / "fresh.json").exists()
                 and old_plan.get("previous") == identity["previous"]):
             raise ValueError("A sealed recovery checkpoint exists; resume with the same plan or move it aside")
         shutil.rmtree(work)
@@ -307,6 +325,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     metadata_counts = None
     observation_scope = None
     accepted = prior.get("ingestion_recoveries", []) if prior else []
+    previous_provisional = prior.get("provisional_ingestion_recoveries", []) if prior else []
+    provisional = []
     previously_accepted = len(accepted)
     if mode == "change-aware":
         verified = work / "ingestion-verified.sqlite"
@@ -320,11 +340,13 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
                     saved.get("category_schema_map") != scope_mapping(sources)):
                 raise ValueError("Change-aware baseline endpoint, mapping or configuration differs")
             compatible = (saved["format"] == ingestion_metadata.FORMAT and saved.get("input_contract") in
-                          (PRIOR_METADATA_CONTRACTS | {identity["metadata_contract"]}))
+                          (PRIOR_METADATA_CONTRACTS | STRICT_CATALOG_CONTRACTS | {identity["metadata_contract"]}))
             if not compatible:
                 if not rebaseline_metadata:
                     raise ValueError("Incompatible ingestion metadata; use --rebaseline-metadata for a full bracketed replay")
                 baseline = None
+        if recovery_mode == "provisional" and baseline is None:
+            raise ValueError("Provisional ingestion recovery requires a compatible committed metadata baseline")
         before = verified if sealed else work / "ingestion-before.sqlite"
         if sealed:
             if not verified.is_file() or digest_file(verified) != sealed.get("metadata_sha256"):
@@ -340,7 +362,12 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         else:
             verified.unlink(missing_ok=True)
             metadata_counts = ingestion_metadata.capture(before, sources, timeout, batch_rows, disk, scratch_mib)
-        accepted, allowed, replay = ingestion_recovery.authorize(before, baseline, sources, recoveries, accepted)
+        accepted, allowed, replay = ingestion_recovery.authorize(
+            before, baseline, sources, recoveries, accepted, previous_provisional)
+        provisional, provisional_allowed, provisional_replay = ingestion_recovery.provisional_recoveries(
+            before, sources, accepted, previous_provisional, recovery_mode)
+        allowed.update(provisional_allowed)
+        replay.update(provisional_replay)
         first = date.fromisoformat(window["from"])
         planned = ingestion_metadata.refresh_scopes(before, baseline, sources, first, cutoff,
                                                      date.fromisoformat(prior["window"]["until"]) if baseline else cutoff,
@@ -485,6 +512,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
         state["monthly_fingerprints"] = monthly
     if accepted:
         changes["ingestion_recoveries"] = state["ingestion_recoveries"] = accepted
+    if provisional:
+        changes["provisional_ingestion_recoveries"] = state["provisional_ingestion_recoveries"] = provisional
     engine.checkpoint(candidate / "changes.json", changes)
     state["changes_sha256"] = digest_file(candidate / "changes.json")
     engine.checkpoint(candidate / "archive.json", state)
@@ -499,7 +528,8 @@ def _update(root, window, sources, mode, recent_days, bootstrap, timeout, batch_
     # Until the pointer advances, a crash leaves the previous archive authoritative.
     validation_done = time.perf_counter()
     engine.checkpoint(archive / "current.json", {"version": version})
-    log("archive_activated", archive_version=version, guarantee=changes["guarantee"])
+    log("archive_activated", archive_version=version, guarantee=changes["guarantee"],
+        provisional_ingestion_recoveries=len(provisional))
     shutil.rmtree(work)
     collect(root, versions, destination, keep, protected)
     return {"version": version, "guarantee": changes["guarantee"], "rows_transferred": transferred,
@@ -645,6 +675,7 @@ def main():
     parser.add_argument("--recent-days", type=int)
     parser.add_argument("--rebaseline-metadata", action="store_true", help="Build a new verified metadata baseline via full price replay")
     parser.add_argument("--recovery-evidence", type=Path, help="Operator-approved recovery JSON for change-aware updates")
+    parser.add_argument("--recovery-mode", choices=["strict", "provisional"], default="strict")
     parser.add_argument("--engine-version", type=Path)
     parser.add_argument("--confirm-bootstrap-origin", action="store_true",
                         help="Attest that the source version came from the currently configured PostgreSQL endpoint")
@@ -660,8 +691,8 @@ def main():
     args = parser.parse_args()
     if args.state.resolve().is_relative_to(engine.REPO):
         parser.error("--state must be outside the checkout")
-    if args.recovery_evidence and args.action != "update":
-        parser.error("--recovery-evidence requires update")
+    if (args.recovery_evidence or args.recovery_mode != "strict") and args.action != "update":
+        parser.error("Recovery options require update")
     if args.action == "update":
         if args.until is None:
             parser.error("update requires --until")
@@ -671,7 +702,8 @@ def main():
                         min_free_mib=args.min_free_mib, keep=args.keep, confirm_bootstrap_origin=args.confirm_bootstrap_origin,
                         rebaseline_metadata=args.rebaseline_metadata,
                         recovery_evidence=read_json(args.recovery_evidence) if args.recovery_evidence else None,
-                        protected=set(args.protect_version), rollover_seed=args.rollover_seed)
+                        protected=set(args.protect_version), rollover_seed=args.rollover_seed,
+                        recovery_mode=args.recovery_mode)
     elif args.action in {"rollback", "gc"}:
         if args.action == "rollback" and not args.version:
             parser.error("rollback requires --version")

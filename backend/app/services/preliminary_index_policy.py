@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from .preliminary_export import Identifier
 from .preliminary_history import Revision, closed_relative, enrichment_baseline
-from .preliminary_inflation import Month, ResearchWeights, previous_year_preview
+from .preliminary_inflation import Month, ProvisionalIngestionRecovery, ResearchWeights, previous_year_preview
 
 
 class HeadlinePolicy(BaseModel):
@@ -38,6 +38,7 @@ class HeadlineSeriesPoint(BaseModel):
     coverage_pct: FiniteFloat | None = None
     observed_through: date | None = None
     observation_cutoff: date | None = None
+    recovery_dependencies: list[ProvisionalIngestionRecovery] = Field(default_factory=list)
 
 
 class HeadlineLevel(HeadlineSeriesPoint):
@@ -61,6 +62,7 @@ class ResearchIndicator(HeadlineSeriesPoint):
     contract_sha256: str | None = None
     weight_sha256: str | None = None
     research_weights: ResearchWeights | None = None
+    provisional_ingestion_recoveries: list[ProvisionalIngestionRecovery] | None = None
     published_at: datetime | None = None
 
 
@@ -105,6 +107,7 @@ def research_months(history, periods, jevons_policy, rms_policy, *, unreadable=(
                 contract_sha256=evidence.contract_sha256 if evidence else None,
                 weight_sha256=record.revision.provenance.weight_version if record else None,
                 research_weights=row.research_weights if row else None,
+                provisional_ingestion_recoveries=row.provisional_ingestion_recoveries if row else None,
                 published_at=record.revision.accepted_at if record else None,
             )
     return [ResearchMonth(period=period, **methods) for period, methods in output.items()]
@@ -115,8 +118,10 @@ def read_policy(path):
     return HeadlinePolicy.model_validate_json(raw), sha256(raw).hexdigest()
 
 
-def eligible(record, policy, previous, *, monthly_only=False):
+def eligible(record, policy, previous, *, monthly_only=False, allow_provisional_ingestion=False):
     row = record.headline
+    if row.provisional_ingestion_recoveries and not allow_provisional_ingestion:
+        return "provisional_ingestion_recovery"
     if previous_year_preview(row) and not monthly_only:
         return "previous_year_weights"
     if policy.method == "jevons":
@@ -172,12 +177,17 @@ def eligible(record, policy, previous, *, monthly_only=False):
 def chain_steps(records, policy):
     base = pd.Period(policy.base_period, freq="M")
     level, earlier = 100.0, None
+    dependencies = {}
     period, blocked = base + 1, None
     while True:
         problem, complete, invalid_level = blocked, False, False
         if problem is None:
             record = records.get(str(period))
-            problem = "missing_link" if record is None else eligible(record, policy, earlier)
+            if record is None:
+                problem = "missing_link"
+            else:
+                recoveries = record.headline.provisional_ingestion_recoveries
+                problem = eligible(record, policy, earlier, allow_provisional_ingestion=bool(recoveries))
             if problem is None:
                 complete = closed_relative(record, "headline") is not None
                 row = record.headline
@@ -185,21 +195,29 @@ def chain_steps(records, policy):
                 level *= 1 + link.monthly_pct / 100
                 invalid_level = not math.isfinite(level) or level <= 0
                 earlier = link.link_evidence
+                if not invalid_level:
+                    for recovery in recoveries or ():
+                        key = recovery.schema_name, recovery.failed_run_id, recovery.recovery_run_id
+                        dependencies[key] = recovery
         if period == base + 1:
             # The normalized base is usable only once its first adjacent link closes.
             base_problem = problem or ("missing_previous_level" if not complete else None)
             if not base_problem and invalid_level:
                 base_problem = "invalid_link"
-            yield (base, None, "unavailable", base_problem) if base_problem else (base, 100.0, "accepted_closed", None)
+            if dependencies:
+                yield base, 100.0, "provisional", None, list(dependencies.values())
+            else:
+                yield (base, None, "unavailable", base_problem, []) if base_problem else (base, 100.0, "accepted_closed", None, [])
         if problem:
-            yield period, None, "unavailable", problem
+            yield period, None, "unavailable", problem, []
             blocked = "missing_previous_level" if problem == "missing_link" else problem
         elif invalid_level:
-            yield period, None, "unavailable", "invalid_link"
+            yield period, None, "unavailable", "invalid_link", []
             blocked = "invalid_link" if complete else "missing_previous_level"
         else:
-            yield period, level, "accepted_closed" if complete else "provisional", None
-            if not complete:
+            status = "accepted_closed" if complete and not dependencies else "provisional"
+            yield period, level, status, None, list(dependencies.values())
+            if not complete and not dependencies:
                 blocked = "missing_previous_level"
         period += 1
 
@@ -228,7 +246,7 @@ def headline_levels(history, periods, policy=None, policy_sha256=None):
             else:
                 while step is None or step[0] < period:
                     step = next(steps)
-                point.level, point.status, point.reason = step[1:]
+                point.level, point.status, point.reason, point.recovery_dependencies = step[1:]
         results.append(point)
     return results
 

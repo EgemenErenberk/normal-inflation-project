@@ -2,6 +2,7 @@ from datetime import date
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -336,3 +337,52 @@ def test_previous_year_weights_are_preview_only_and_can_be_replaced(tmp_path):
     accepted = history.read_history(history_path).months["2027-01"]
     assert accepted.superseded[0].digest == record.revision.digest
     assert accepted.headline.research_weights.year == 2027
+
+
+def test_rollover_cli_keeps_provisional_recovery_without_finalizing(tmp_path, monkeypatch, capsys):
+    from backend.app.services.preliminary_index_policy import eligible, headline_level
+    from backend.app.services.preliminary_inflation import ProvisionalIngestionRecovery
+    from test_preliminary_index_policy import approve
+
+    active, closing, following, root = (tmp_path / name for name in ("active", "closing", "next", "bundle"))
+    old_state, new_state = tmp_path / "old-state", tmp_path / "new-state"
+    snapshot(active, ["2026-11", "2026-12"], day=11, calc_day=1)
+    closed = snapshot(closing, ["2026-12"], calc_day=3)
+    closed.reference_period = "2026-11"
+    closed.weight_year = 2026
+    closed.observation_start = date(2026, 10, 1)
+    closed.observation_cutoff = date(2027, 1, 7)
+    closed.comparisons[0].engine_month_complete = True
+    for category in closed.categories.values():
+        category.base_period = "2026-11"
+    next_ = snapshot(following, ["2027-01"], day=8, calc_day=4)
+    next_.weight_year = 2027
+    provisional = [ProvisionalIngestionRecovery(schema_name="s201", failed_run_id="28", recovery_run_id="29",
+                                                provenance="subsequent_completed_success")]
+    for path, artifact in ((closing, closed), (following, next_)):
+        artifact.provisional_ingestion_recoveries = provisional
+        artifact.comparisons[0].provisional_ingestion_recoveries = provisional
+        dump(path, artifact)
+    monkeypatch.setattr(rollover, "prepared", lambda source, state, **_: (exports.read_export(source), state))
+    monkeypatch.setattr(rollover, "drift", lambda *args: {})
+    argv = ["preliminary_rollover", "activate", "--root", str(root), "--active-export", str(active),
+            "--active-state", str(old_state), "--closing-export", str(closing), "--closing-state", str(old_state),
+            "--next-export", str(following), "--next-state", str(new_state), "--as-of", "2027-01-08", "--min-free-mib", "0"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(ValueError, match="database-only"):
+        rollover.main()
+    assert not (root / "current.json").exists()
+    monkeypatch.setattr(sys, "argv", [*argv, "--database-only-readiness"])
+    with pytest.raises(ValueError, match="explicit opt-in"):
+        rollover.main()
+    assert not (root / "current.json").exists()
+    monkeypatch.setattr(sys, "argv", [*argv, "--database-only-readiness", "--recovery-mode", "provisional"])
+    rollover.main()
+    result = json.loads(capsys.readouterr().out)
+    assert set(result["provisional_ingestion_recoveries"]) == {"closing", "next"}
+    saved = history.read_history(rollover.activation_paths(root)[1])
+    record = saved.months["2026-12"]
+    assert record.revision.headline_closed is False
+    assert history.closed_relative(record, "headline") is None
+    assert eligible(record, approve(), None) == "provisional_ingestion_recovery"
+    assert headline_level(saved, "2027-01", approve()).level is None

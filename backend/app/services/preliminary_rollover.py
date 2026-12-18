@@ -77,6 +77,8 @@ def prepared(source, root, *, legacy=False):
                         or any(int(row.current[:4]) - int(previous_year_preview(row)) != artifact.weight_year
                                for row in artifact.comparisons))):
         raise ValueError("Candidate lacks explicit applicable annual weight provenance")
+    if artifact.provisional_ingestion_recoveries != provenance.get("provisional_ingestion_recoveries"):
+        raise ValueError("Candidate provisional ingestion provenance differs from the committed archive")
     archive = version_path(root / "archive", artifact.archive_version)
     return artifact, archive
 
@@ -213,6 +215,14 @@ def commit_bundle(root, stage, bundle, result, limit, floor):
     return dict(result, version=version, reused=False)
 
 
+def recovery_metadata(database_only, recovery_mode, **artifacts):
+    recoveries = {name: [entry.model_dump(mode="json") for entry in artifact.provisional_ingestion_recoveries]
+                  for name, artifact in artifacts.items() if artifact.provisional_ingestion_recoveries}
+    if recoveries and (not database_only or recovery_mode != "provisional"):
+        raise ValueError("Provisional ingestion recovery requires database-only research publication and explicit opt-in")
+    return {"provisional_ingestion_recoveries": recoveries} if recoveries else {}
+
+
 def pending_baseline(version, record):
     path = version / "closing-baseline.json"
     if sha256(path.read_bytes()).hexdigest() != record["files"].get(path.name):
@@ -222,7 +232,7 @@ def pending_baseline(version, record):
 
 def activate(root, *, active_export, active_history, closing_export, closing_state, next_export, next_state, active_state=None,
              as_of, drift_review=None, closing_index_review=None, next_index_review=None,
-             min_free_mib=256, bundle_mib=32, database_only_readiness=False):
+             min_free_mib=256, bundle_mib=32, database_only_readiness=False, recovery_mode="strict"):
     source_roots = [closing_state.resolve(), next_state.resolve()]
     root = root.resolve()
     if (source_roots[0] == source_roots[1] or any(root.is_relative_to(path) or path.is_relative_to(root)
@@ -237,14 +247,15 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
     input_hashes = {path: sha256(path.read_bytes()).hexdigest() for path in inputs if path}
     readiness = {"readiness": DATABASE_PREVIEW} if database_only_readiness else {}
     request = digest([str(as_of), *map(str, source_roots), *(input_hashes.get(path) for path in inputs),
-                      *([readiness] if readiness else [])])
+                      *([readiness] if readiness else []), *(["provisional"] if recovery_mode == "provisional" else [])])
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         previous = resolve_version(root) if (root / "current.json").is_file() else None
         pending = False
         if previous:
             record = read_json(previous / "rollover.json")
-            if record["request"] == request:
+            if record["request"] == request and (not record.get("provisional_ingestion_recoveries")
+                                                 or recovery_mode == "provisional"):
                 return dict(record, version=previous.name, reused=True)
             active_export, active_history = previous / "dashboard.json", previous / "history.json"
             active_state = Path(record["next"]["state"])
@@ -295,7 +306,8 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
                     or any(month > (window["base"] if pending else plan["closing_month"])
                            for month in current_history.months)):
                 raise ValueError("Accepted history does not cover the current dashboard or is ahead of the rollover")
-        result = {**readiness, "format": 1, "request": request, "previous": previous.name if previous else None,
+        result = {**readiness, **recovery_metadata(database_only_readiness, recovery_mode, closing=closed, next=next_),
+                  "format": 1, "request": request, "previous": previous.name if previous else None,
                   "plan": plan, "drift": report, "drift_review": accepted_review,
                   "closing": {"engine": closed.engine_version, "archive": closed.archive_version},
                   "next": {"engine": next_.engine_version, "archive": next_.archive_version,
@@ -328,7 +340,8 @@ def activate(root, *, active_export, active_history, closing_export, closing_sta
 
 
 def publish_preliminary(root, *, active_export, active_history, active_state, next_export, next_state,
-                        as_of, drift_review=None, min_free_mib=256, bundle_mib=32, database_only_readiness=False):
+                        as_of, drift_review=None, min_free_mib=256, bundle_mib=32, database_only_readiness=False,
+                        recovery_mode="strict"):
     """Refresh the current panel or advance its open month while closure is pending."""
     root, next_state = root.resolve(), next_state.resolve()
     if (root.is_relative_to(next_state) or next_state.is_relative_to(root)
@@ -342,14 +355,15 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
     readiness = {"readiness": DATABASE_PREVIEW} if database_only_readiness else {}
     request = digest(["preliminary", str(as_of), str(next_state), candidate_sha,
                       sha256(drift_review.read_bytes()).hexdigest() if drift_review else None,
-                      *([readiness] if readiness else [])])
+                      *([readiness] if readiness else []), *(["provisional"] if recovery_mode == "provisional" else [])])
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         previous = resolve_version(root) if (root / "current.json").is_file() else None
         baseline, baseline_state = None, None
         if previous:
             old = read_json(previous / "rollover.json")
-            if old["request"] == request:
+            if old["request"] == request and (not old.get("provisional_ingestion_recoveries")
+                                              or recovery_mode == "provisional"):
                 return dict(old, version=previous.name, reused=True)
             active_export, active_history = previous / "dashboard.json", previous / "history.json"
             active_state = Path(old["next"]["state"])
@@ -359,6 +373,7 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
             raise ValueError("Preview activation requires the active export and its engine state")
         active, active_archive = prepared(active_export, active_state, legacy=True)
         candidate, candidate_archive = prepared(next_export, next_state)
+        recovery = recovery_metadata(database_only_readiness, recovery_mode, next=candidate)
         if (previous and old.get("readiness") == readiness.get("readiness") and candidate.observation_cutoff == as_of
                 and active == candidate.model_copy(update={"exported_at": active.exported_at})):
             return dict(old, version=previous.name, reused=True)
@@ -403,7 +418,8 @@ def publish_preliminary(root, *, active_export, active_history, active_state, ne
         if (sum(path.stat().st_size for path in paths if path) > limit
                 or shutil.disk_usage(root).free < floor + 2 * limit):
             raise OSError("Insufficient headroom for preview bundle")
-        info = {**readiness, "format": 1, "request": request, "previous": previous.name if previous else None,
+        info = {**readiness, **recovery,
+                "format": 1, "request": request, "previous": previous.name if previous else None,
                 "closing_pending": baseline is not None, "drift": report, "drift_review": review,
                 "next": {"engine": candidate.engine_version, "archive": candidate.archive_version, "state": str(next_state)}}
         with TemporaryDirectory(prefix=".rollover-", dir=root, ignore_cleanup_errors=True) as temp:
@@ -468,6 +484,7 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=256)
     parser.add_argument("--bundle-mib", type=int, default=32)
     parser.add_argument("--database-only-readiness", action="store_true")
+    parser.add_argument("--recovery-mode", choices=["strict", "provisional"], default="strict")
     args = parser.parse_args()
     if args.action == "rollback":
         if not args.version:
@@ -510,7 +527,7 @@ def main():
             args.root, active_export=args.active_export, active_history=args.active_history,
             active_state=args.active_state, next_export=args.next_export, next_state=args.next_state,
             as_of=args.as_of, drift_review=args.drift_review, min_free_mib=args.min_free_mib, bundle_mib=args.bundle_mib,
-            database_only_readiness=args.database_only_readiness)
+            database_only_readiness=args.database_only_readiness, recovery_mode=args.recovery_mode)
     else:
         if not all((args.closing_state, args.closing_export, args.next_state, args.next_export)):
             parser.error("Activation requires both prepared exports and state roots")

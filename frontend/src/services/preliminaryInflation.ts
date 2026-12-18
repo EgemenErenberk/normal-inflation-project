@@ -10,7 +10,17 @@ export interface ResearchWeights {
   status: 'annual_weights' | 'previous_year_preview'
 }
 
+export interface ProvisionalIngestionRecovery {
+    schema_name: string
+    failed_run_id: string
+    recovery_run_id: string
+    provenance: 'subsequent_completed_success'
+    coverage_verified: false
+    catalog_completed: false
+}
+
 export interface PreliminaryComparison {
+  provisional_ingestion_recoveries?: ProvisionalIngestionRecovery[] | null
   research_weights?: ResearchWeights | null
   previous: string
   current: string
@@ -68,6 +78,7 @@ export const getPreviewPeriod = (end: string, months: number, series = 'headline
 }>('/preview/history/period', { end, months, series, method })
 
 export interface HeadlineSeriesPoint {
+  recovery_dependencies?: ProvisionalIngestionRecovery[]
   period: string
   base_period: string | null
   level: number | null

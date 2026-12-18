@@ -51,6 +51,63 @@ def test_database_only_cutoff_and_no_catalog_guarantee():
     assert "manifest_sha256" not in result and "catalog_complete" not in result
 
 
+def test_database_only_provisional_recovery_keeps_cycle_and_drift_guards():
+    def catalog(schema, night, last):
+        runs, day, count = inspect(schema, night, last)
+        if schema == "s201":
+            before = night - timedelta(hours=2)
+            runs.insert(0, dict(runs[0], id=28, status="failed", started_at=before,
+                                 finished_at=before + timedelta(minutes=30)))
+        return runs, day, count
+
+    with pytest.raises(ValueError, match="s201"):
+        readiness.check_database(NOW, catalog)
+    result = readiness.check_database(NOW, catalog, recovery_mode="provisional")
+    assert result["cutoff"] == str(DAY) and not result["catalog_completion_verified"]
+
+    def changed(schema, night, last):
+        runs, day, count = catalog(schema, night, last)
+        runs[-1]["git_commit"] = "new identity"
+        return runs, day, count
+
+    assert readiness.check_database(NOW, changed, recovery_mode="provisional") != result
+
+
+@pytest.mark.parametrize("defect", [None, "missing_night", "unfinished_night", "missing_recovery", "changed"])
+def test_december_18_production_night_failures(defect):
+    now = datetime(2026, 12, 18, 8, tzinfo=timezone.utc)
+
+    def catalog(schema, night, last):
+        runs, _, count = inspect(schema, night, last)
+        if schema in {"s88", "public"}:
+            failed, recovered = (40, 41) if schema == "s88" else (43, 44)
+            runs[0].update(id=failed, status="failed")
+            runs[1].update(id=recovered)
+            assert runs[0]["started_at"].isoformat() == "2026-12-17T23:30:00+00:00"
+            assert runs[1]["started_at"].isoformat() == "2026-12-18T06:30:00+00:00"
+            if defect == "missing_night":
+                runs.pop(0)
+            elif defect == "unfinished_night":
+                runs[0]["finished_at"] = None
+            elif defect == "missing_recovery":
+                runs.pop()
+            elif defect == "changed":
+                runs[1]["git_commit"] = "changed"
+        return runs, date(2026, 12, 17), count
+
+    with pytest.raises(ValueError):
+        readiness.check_database(now, catalog)
+    if defect not in {None, "changed"}:
+        with pytest.raises(ValueError):
+            readiness.check_database(now, catalog, recovery_mode="provisional")
+    else:
+        result = readiness.check_database(now, catalog, recovery_mode="provisional")
+        assert result["cutoff"] == "2026-12-17"
+        if defect == "changed":
+            defect = None
+            assert readiness.check_database(now, catalog, recovery_mode="provisional") != result
+
+
 @pytest.mark.parametrize("status", ["failed", "running", "missing"])
 def test_database_only_requires_both_completed_cycles(status):
     def catalog(schema, night, last):
@@ -114,9 +171,11 @@ def test_unverified_run_28_needs_committed_recovery(tmp_path):
     marker = tmp_path / "archive.json"
     write(marker, {})
     row = ("128", "1start", "1finish", "0", "1failed", "0")
+    successor = ("129", "1later", "1done", "0", "1success", "0")
     with sqlite3.connect(tmp_path / "ingestion.sqlite") as snapshot:
         snapshot.execute("CREATE TABLE runs(schema,id,started_at,finished_at,data_date,status,git_commit)")
         snapshot.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?)", ("s201", *row))
+        snapshot.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?)", ("s201", *successor))
 
     class Query(str):
         def execution_options(self, **kwargs):
@@ -130,6 +189,12 @@ def test_unverified_run_28_needs_committed_recovery(tmp_path):
         readiness.verify_failed_runs(ReadOnlyCatalog(), tmp_path, Query)
     write(marker, {"ingestion_recoveries": [{"proof": {"schema": "s201", "failed": [{"id": "28"}]}}]})
     readiness.verify_failed_runs(ReadOnlyCatalog(), tmp_path, Query)
+    write(marker, {"provisional_ingestion_recoveries": [
+        {"schema": "s201", "rows": [["s201", *row], ["s201", *successor]]},
+    ]})
+    readiness.verify_failed_runs(ReadOnlyCatalog(), tmp_path, Query, "provisional")
+    with pytest.raises(ValueError, match="independent verification"):
+        readiness.verify_failed_runs(ReadOnlyCatalog(), tmp_path, Query)
 
 
 @pytest.fixture()
@@ -212,12 +277,14 @@ def test_disk_and_publish_failure_leave_last_good(pipeline, monkeypatch):
 def test_database_only_rechecks_same_archive_before_and_after_engine(pipeline, monkeypatch, changed):
     runtime, state, root, _ = pipeline
     monkeypatch.setenv("INFLATION_READINESS_MODE", "database-only")
+    monkeypatch.setenv("INFLATION_RECOVERY_MODE", "provisional")
     monkeypatch.delenv("INFLATION_READINESS_MANIFEST")
     monkeypatch.setattr(daily, "preflight", lambda *_: None)
     checks, calls = [], []
 
     def ready(path, timeout, attempts, delay, cycle_day, archive=None, **options):
         assert path is None and options["mode"] == "database-only"
+        assert options["recovery_mode"] == "provisional"
         checks.append((archive, cycle_day))
         return {"cutoff": str(DAY), "catalog_run_sha256": "changed" if changed and len(checks) == 3 else "same"}
 
@@ -231,6 +298,12 @@ def test_database_only_rechecks_same_archive_before_and_after_engine(pipeline, m
         daily.run(runtime, state, "2026-11")
         assert "--database-only-readiness" in calls[-1][1]
     assert checks[0][0] is None and checks[1] == checks[2] and checks[1][0].name == ARCHIVE
+    archive_stage = next(args for module, args in calls if module == "observation_archive")
+    assert archive_stage[archive_stage.index("--recovery-mode") + 1] == "provisional"
+    validation = next(args for module, args in calls if module == "daily_research" and args[0] == "validate")
+    assert validation[-2:] == ("--recovery-mode", "provisional")
+    if not changed:
+        assert "--recovery-mode" in calls[-1][1] and "provisional" in calls[-1][1]
 
 
 def test_interrupted_engine_resumes_pinned_archive(pipeline, monkeypatch):
@@ -274,6 +347,7 @@ def test_automatic_monthly_windows(pipeline, monkeypatch, current, cutoff, actio
         (runtime / "2027_weights.csv").touch()
     monkeypatch.setenv("INFLATION_READINESS_MODE", "database-only")
     monkeypatch.setattr(daily, "check_ready", lambda *_, **__: {"cutoff": cutoff})
+    monkeypatch.setenv("INFLATION_RECOVERY_MODE", "provisional")
     calls = []
 
     def stages(module, *args, **kwargs):
@@ -295,6 +369,7 @@ def test_automatic_monthly_windows(pipeline, monkeypatch, current, cutoff, actio
     daily.run(runtime, state, "2026-11")
     assert calls[-1][0] == "preliminary_rollover" and calls[-1][1][0] == action
     assert "--database-only-readiness" in calls[-1][1]
+    assert calls[-1][1][calls[-1][1].index("--recovery-mode") + 1] == "provisional"
     export = next(args for module, args in calls if module == "preliminary_export")
     assert export[export.index("--weight-year") + 1] == weight_year
     assert ("--previous-year-weights" in export) == (cutoff[:4] != str(weight_year))

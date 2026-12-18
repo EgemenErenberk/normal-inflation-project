@@ -43,6 +43,8 @@ INFLATION_ACTIVE_STATE=/home/USER/inflation-runtime/phase47-isolated/production-
 INFLATION_ACTIVE_EXPORT=/home/USER/inflation-runtime/dual-method-review/jevons-export.json
 INFLATION_ACTIVE_HISTORY=/home/USER/inflation-runtime/dual-method-review/history.json
 INFLATION_READINESS_MODE=database-only
+# strict is the default. Set provisional only for database-only research.
+INFLATION_RECOVERY_MODE=strict
 # Yalnız INFLATION_READINESS_MODE=manifest için:
 # INFLATION_READINESS_MANIFEST=/path/to/upstream/daily-catalog-ready.json
 PRELIMINARY_HEADLINE_POLICY_PATH=/path/to/existing-rms-policy.json
@@ -65,6 +67,14 @@ INFLATION_READINESS_DELAY=300
 İlk yayına kadar backend mevcut export ve history’yi kullanır. Başarılı atomik bootstrap sonrasında dashboard API için PRELIMINARY_ROLLOVER_ROOT yeni research root’a yöneltilir. Aynı RMS/Jevons politika yollarını koruyun. Service 300 MiB RAM, 0 swap ve %50 CPU ile sınırlıdır. 08.00 UTC Türkiye’de 11.00’dir. Ek süre katalog işlemlerine zaman tanır. Katalog tamamlanması saatin ilerlemesiyle doğrulanmış sayılmaz. Readiness için varsayılan beş aralıkla en fazla 25 dakika beklenir, DB statement timeout ayrıca uygulanır.
 
 ## Kurulum ve doğrulama
+
+### İsteğe bağlı geçici ingestion kurtarma
+
+Database-only araştırma servisi için environment dosyasında INFLATION_RECOVERY_MODE=provisional seçilebilir. Pipeline, aynı şemada bitmiş bir hatadan sonra başlayan ve tamamlanan başarılı run’ı eşler. İki planlı ingestion penceresi, güncel katalog ve mevcut change-aware metadata baseline denetlenir. Tamamlanmamış veya çözümlenmemiş hata yayını durdurur. Değişen katalog ve run kayıtları son kontrolde yayını engeller.
+
+İlk kez eşlenen her hata için şemanın tüm raw kategorileri mevcut hesaplama penceresinde yeniden okunur. Aynı run kayıtları değişmedikçe tekrar zorunlu recovery replay yapılmaz. Exact run satırları, coverage_verified=false ve catalog_completed=false bilgileri arşivde saklanır. Research yayın nesli ve API, etkilenen run kimliklerini gösterir. Uygun aylık tahminler geçici araştırma endeksi seviyeleri üretebilir. Sonraki geçerli seviyeler, doğrulanmamış kurtarma bağımlılıklarını devralır ve grafikte kesikli çizgiyle gösterilir. Bağımsız doğrulama sonrasında kabul edilen yeni revizyon, o ayın ve sonraki seviyelerin mevcut geçmişten yeniden zincirlenmesini sağlar. Takvim ayı geçişi aynı denetime tabidir.
+
+Bağımsız inceleme tamamlandığında mevcut operator-approved recovery JSON belgesini INFLATION_RECOVERY_EVIDENCE üzerinden verin. Mevcut strict denetimleri, tam şema replay’i ve yeni atomik arşiv kaydı uygulanır. Önceden yayımlanmış nesiller ve geçici revizyon geçmişi saklanır. Yalnızca strict ayarına dönmek geçici kaydı onaylamaz. Uyuşmayan veya farklı modda mühürlenmiş bir recovery checkpoint’i korunur ve operatör incelemesi gerekir.
 
 Aşağıdaki komutlar operatör ve ayrı üretim onayı içindir. Yerel geliştirmede çalıştırılmadı. Önce üretimden ayrı köklerde fixture’larla test edin. Elinizdeki 969 MiB boş alanda bir üretim işinin tamamlanacağı garanti değildir. Disk preflight minimum 256 MiB ve atomik bundle için iki bütçe payı ister. Archive, engine ve export mevcut çalışma/rezerv kontrollerini her aşamada uygular. Retention, bilinen tüm rollover generation’ları, aktif export/history, superseded revizyonlar ve engine manifestlerinin işaret ettiği sürümleri korur. Bu pin’ler nedeniyle alan dolar ve günlük iş güvenle durabilir. Harici başka yayın kökleri varsa önce referansları envantere alın. Otomatik/manuel GC’yi bağımsız çalıştırmayın.
 

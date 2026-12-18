@@ -23,7 +23,7 @@ from . import observation_archive
 from .category_inflation import CategoryPeriodDetail
 from .incremental_index import exclusive, sync_dir
 from .index_checkpoints import MIB, usage
-from .preliminary_inflation import ComparisonArtifact, Month, PreliminaryComparison
+from .preliminary_inflation import ComparisonArtifact, Month, PreliminaryComparison, ProvisionalIngestionRecovery
 from .publish_inflation import WEIGHT_PATH, inputs, read_items
 
 
@@ -40,6 +40,7 @@ class ExportInfo(BaseModel):
     methodology_version: str | None = None
     weight_version: str | None = None
     weight_year: int | None = None
+    provisional_ingestion_recoveries: list[ProvisionalIngestionRecovery] | None = None
 
 
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -103,6 +104,13 @@ def committed_pair(root, engine_id):
     if copied != marker["files"].keys() or any(
             not (engine / "inputs" / p).samefile(archive / "inputs" / p) for p in copied):
         raise ValueError("Engine input files do not match the committed archive")
+    provisional = marker.get("provisional_ingestion_recoveries", [])
+    if provisional:
+        provenance = {**provenance, "provisional_ingestion_recoveries": [
+            ProvisionalIngestionRecovery(schema_name=entry["schema"], failed_run_id=entry["rows"][0][1][1:],
+                                         recovery_run_id=entry["rows"][1][1][1:], provenance=entry["provenance"])
+            for entry in provisional
+        ]}
     return engine, state, provenance
 
 
@@ -152,6 +160,8 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
     )
     leaves = common_basket.leaf_weights(hierarchy, weights)
     target = closing_month or comparison_month
+    if provenance.get("provisional_ingestion_recoveries") and target is None:
+        raise ValueError("Provisional ingestion recovery requires an explicitly scoped comparison or closing month")
     if comparison_month and (closing_month or comparison_month != source["until"][:7]):
         raise ValueError("A current comparison must match the committed cutoff month")
     contract = headline_contract(state["configuration"], hierarchy)
@@ -196,6 +206,7 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
                 }
             artifact = ComparisonArtifact.model_validate(dict(
                 summary, calculated_at=calculated, observation_cutoff=source["until"],
+                provisional_ingestion_recoveries=provenance.get("provisional_ingestion_recoveries"),
                 research_weights={"year": weight_year or 2026, "identity": weight_version,
                                   "status": "previous_year_preview" if previous_year_weights else "annual_weights"}
                 if previous_year_weights or (weight_year is not None and weight_year != 2026) else None,
@@ -229,7 +240,8 @@ def build_export(engine, state, provenance, scratch, scratch_bytes, batch_rows, 
                            observation_start=source["from"], observation_cutoff=source["until"], calculated_at=calculated,
                            exported_at=datetime.now(timezone.utc), comparisons=comparisons, categories=categories,
                            methodology_version=info["version"],
-                           weight_version=weight_version, weight_year=weight_year or 2026)
+                           weight_version=weight_version, weight_year=weight_year or 2026,
+                           provisional_ingestion_recoveries=provenance.get("provisional_ingestion_recoveries"))
 
 
 def headline_contract(config, hierarchy):

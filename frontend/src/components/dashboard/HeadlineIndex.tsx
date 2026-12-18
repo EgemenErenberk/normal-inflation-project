@@ -11,7 +11,7 @@ export function HeadlineIndex({ month, data, methodLabel }: { month: string; dat
     {data?.level == null
       ? <p className="text-xs text-muted">{headlineLevelReason(data?.reason ?? null)}</p>
       : <p className="text-xs text-muted">
-        {headlineLevelLabel(data.status)}
+        {headlineLevelLabel(data.status, !!data.recovery_dependencies?.length)}
         {data.base_period && <> · Baz {formatPeriod(data.base_period, 'long')} = 100</>}
         {data.coverage_pct != null && <> · Ortak kapsam {formatPercent(data.coverage_pct)}</>}
         {data.observation_cutoff && <> · Kesim {formatDate(data.observation_cutoff)}</>}

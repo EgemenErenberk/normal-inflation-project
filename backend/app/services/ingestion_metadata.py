@@ -193,7 +193,10 @@ def visit_catalog(sources, timeout, batch_rows, disk, consume):
                                          "WHERE data_date IS NOT NULL OR status IS DISTINCT FROM 'success' "
                                          "ORDER BY started_at DESC NULLS LAST,id DESC LIMIT 1")).first()
             if replay and (replay[0] != "success" or replay[1] is None):
-                raise IngestionStateError(f"Latest material ingestion did not succeed in {schema}")
+                from .ingestion_recovery import PROVISIONAL_CATALOG
+
+                if not PROVISIONAL_CATALOG.get():
+                    raise IngestionStateError(f"Latest material ingestion did not succeed in {schema}")
     return counts
 
 

@@ -28,6 +28,17 @@ test('gaps never seed a dashed connector and reasons and null levels are retaine
   assert.equal(headlineChartData([close, early])[0].provisional, null)
 })
 
+test('recovery-dependent months stay in the dashed series', () => {
+  const recovery = { schema_name: 's201', failed_run_id: '28', recovery_run_id: '29' }
+  const chart = headlineChartData([
+    row('2026-10', 'accepted_closed', 100),
+    { ...row('2026-11', 'provisional', 101), recovery_dependencies: [recovery] },
+    { ...row('2026-12', 'provisional', 102), recovery_dependencies: [recovery] },
+  ])
+  assert.deepEqual(chart.map(({ closed, provisional }) => [closed, provisional]), [[100, 100], [null, 101], [null, 102]])
+  assert.deepEqual(chart[2].recovery_dependencies, [recovery])
+})
+
 test('the requested chart start reflects the shared dashboard period filter', () => {
   assert.deepEqual(['3M', '6M', '1Y', '2Y', '3Y'].map((preset) => previewChartStart('2026-12', preset)),
     ['2026-10', '2026-07', '2026-01', '2025-01', '2024-01'])

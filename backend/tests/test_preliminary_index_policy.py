@@ -11,7 +11,7 @@ from backend.app.services import preliminary_history as history
 from backend.app.services import preliminary_export as exports
 from backend.app.services import preliminary_index_policy as index_policy
 from backend.app.services.preliminary_index_policy import HeadlinePolicy, headline_level
-from backend.app.services.preliminary_inflation import HeadlineLinkEvidence
+from backend.app.services.preliminary_inflation import HeadlineLinkEvidence, ProvisionalIngestionRecovery
 from test_preliminary_history import snapshot
 from test_preliminary_rollover import dump
 
@@ -103,6 +103,49 @@ def test_daily_provisional_revision_and_promotion(tmp_path, monkeypatch):
     assert headline_level(after, "2026-12", policy).level == pytest.approx(104.545)
 
 
+def test_recovery_chain_recalculates_after_verified_revision(tmp_path, monkeypatch):
+    source, store, approval = [tmp_path / name for name in ("export", "history", "policy")]
+    policy = approve()
+    dump(approval, policy)
+    recovery = ProvisionalIngestionRecovery(schema_name="s201", failed_run_id="28", recovery_run_id="29",
+                                            provenance="subsequent_completed_success")
+    november = result(source, ["2026-11"], calc_day=10, closed={"2026-11"})
+    november.observation_cutoff = date(2026, 12, 7)
+    november.provisional_ingestion_recoveries = [recovery]
+    november.comparisons[0].provisional_ingestion_recoveries = [recovery]
+    dump(source, november)
+    history.import_export(source, store, initialize=True)
+    december = result(source, ["2026-12"], calc_day=11, closed={"2026-12"})
+    december.observation_cutoff = date(2027, 1, 7)
+    dump(source, december)
+    history.import_export(source, store)
+    before = history.read_history(store)
+    assert history.closed_relative(before.months["2026-11"], "headline") is None
+    assert before.months["2026-11"].revision.headline_closed is False
+    assert headline_level(before, "2026-11", policy).status == "provisional"
+    assert headline_level(before, "2026-12", policy).level == pytest.approx(102.01)
+    assert headline_level(before, "2026-12", policy).recovery_dependencies == [recovery]
+    assert headline_level(before, "2027-01", policy).reason == "missing_link"
+    invalid = before.months["2026-11"].headline
+    invalid.common_coverage_pct = 50
+    assert headline_level(before, "2026-12", policy).level is None
+    invalid.common_coverage_pct = 75
+    monkeypatch.setattr(settings, "PRELIMINARY_HISTORY_PATH", str(store))
+    monkeypatch.setattr(settings, "PRELIMINARY_HEADLINE_POLICY_PATH", str(approval))
+    url = "/api/v1/preview/history/research-series?start=2026-12&end=2026-12"
+    with TestClient(app) as client:
+        point = client.get(url).json()[0]["alternative"]
+        assert point["status"] == "provisional" and point["recovery_dependencies"] == [recovery.model_dump()]
+        verified = result(source, ["2026-11"], rate=2, calc_day=12, closed={"2026-11"})
+        verified.observation_cutoff = date(2026, 12, 7)
+        dump(source, verified)
+        history.import_export(source, store)
+        point = client.get(url).json()[0]["alternative"]
+        assert point["status"] == "accepted_closed" and point["recovery_dependencies"] == []
+        assert point["level"] == pytest.approx(103.02)
+    assert history.read_history(store).months["2026-12"].revision == before.months["2026-12"].revision
+
+
 def test_disabled_policy_missing_evidence_weights_and_overlap_fail_closed(tmp_path):
     source, store = tmp_path / "source", tmp_path / "history"
     policy = approve()
@@ -171,9 +214,9 @@ def test_headline_series_reads_one_snapshot_and_walks_chain_once(tmp_path, monke
     checked, reads = [], []
     eligible, read_history = index_policy.eligible, history.history_for_api
 
-    def validate(record, policy, previous):
+    def validate(record, policy, previous, **options):
         checked.append(record.headline.current)
-        return eligible(record, policy, previous)
+        return eligible(record, policy, previous, **options)
 
     def snapshot_once(path):
         reads.append(path)

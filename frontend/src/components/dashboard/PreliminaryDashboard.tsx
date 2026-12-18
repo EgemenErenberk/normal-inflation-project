@@ -63,6 +63,14 @@ function PreviewComparisons({ range }: { range: DateRange }) {
       {formatPeriod(current.previous, 'long')} – {formatPeriod(current.current, 'long')}
       {' · Son gözlem '}{current.observed_through ? formatDate(current.observed_through) : '—'}
     </p>
+    {!!current.provisional_ingestion_recoveries?.length && (
+      <p className="text-xs text-muted">
+        Geçici veri kurtarma · Kapsam ve katalog tamamlanması bağımsız olarak doğrulanmadı.
+        Bu aylık sonuç araştırma endeksinde yalnızca geçici bir seviyeye dayanak olabilir.
+        {' '}{current.provisional_ingestion_recoveries.map((run) =>
+          `${run.schema_name} ${run.failed_run_id} → ${run.recovery_run_id}`).join(' · ')}
+      </p>
+    )}
     {current.research_weights && (
       <p className="text-xs text-muted">
         {current.research_weights.status === 'previous_year_preview'

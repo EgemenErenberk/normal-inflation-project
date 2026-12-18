@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 
@@ -29,7 +29,9 @@ def test_preview_weight_provenance_matches_loaded_bytes_and_rejects_other_years(
 
 @pytest.fixture()
 def committed(tmp_path, catalog):
-    _, prices, *_ = catalog
+    values, prices, *_ = catalog
+    for _, row in values["runs"]:
+        row.update(started_at="2020-01-01T00:00:00Z", finished_at="2020-01-01T01:00:00Z")
     templates = {row["source_id"]: row for row in prices}
     prices[:] = [dict(row, date=date(2026, month, day), price=row["price"] * (1.01 ** (month - 10)))
                  for row in templates.values() for month in (10, 11, 12)
@@ -40,6 +42,76 @@ def committed(tmp_path, catalog):
     provider = archive.engine_provider(root, "current", "2026-11", cutoff, allow_change_aware_preview=True)
     calculated = engine.reconcile(root, provider, base="2026-11", until=cutoff, scratch_mib=16, disk_mib=64)
     return root, calculated["version"], archived["version"], tmp_path / "preview" / "dashboard.json"
+
+
+def test_daily_december_provisional_publication_preserves_closed_november(committed, catalog, tmp_path, monkeypatch):
+    from backend.app.services import daily_research, preliminary_history as history, preliminary_rollover as rollover
+    from test_preliminary_index_policy import approve
+    from test_preliminary_rollover import dump
+
+    state, engine_version, _, active_path = committed
+    active = preliminary_export.export(state, engine_version, active_path, scratch_mib=16, min_free_mib=0)
+    history_path = tmp_path / "history.json"
+    history.import_export(active_path, history_path, initialize=True)
+    november = history.read_history(history_path).months["2026-11"]
+    assert november.revision.headline_closed is True
+    assert history.read_history(history_path).months["2026-12"].revision.headline_closed is False
+    for method, env, evidence in (
+        ("root_mean_square", "PRELIMINARY_HEADLINE_POLICY_PATH", active.comparisons[0].link_evidence),
+        ("jevons", "PRELIMINARY_JEVONS_POLICY_PATH", active.comparisons[0].jevons.link_evidence),
+    ):
+        path = tmp_path / method
+        dump(path, approve().model_copy(update={"method": method, "contract_sha256": evidence.contract_sha256,
+                                               "weight_sha256": active.weight_version, "min_coverage_pct": 1e-8,
+                                               "min_shared_weight_pct": 1e-8, "min_items": 1}))
+        monkeypatch.setenv(env, str(path))
+    values, prices, *_ = catalog
+    now = datetime.now(timezone.utc)
+    for identifier, status, hours in [(43, "failed", 6), (44, "success", 4)]:
+        values["runs"].append(("public", dict(id=identifier, status=status, data_date="2026-12-12",
+                                             started_at=(now - timedelta(hours=hours)).isoformat(),
+                                             finished_at=(now - timedelta(hours=hours - 1)).isoformat())))
+    cutoff = date(2026, 12, 12)
+    prices.extend(dict(row, date=cutoff) for row in list(prices) if row["date"] == date(2026, 12, 11))
+    candidate = tmp_path / "candidate.json"
+
+    def export_current():
+        update(state, until=cutoff, sources=GROUPS, recovery_mode="provisional")
+        provider = archive.engine_provider(state, "current", "2026-11", cutoff, allow_change_aware_preview=True)
+        calculated = engine.reconcile(state, provider, base="2026-11", until=cutoff, scratch_mib=16, disk_mib=64)
+        return preliminary_export.export(state, calculated["version"], candidate, comparison_month="2026-12",
+                                         scratch_mib=16, min_free_mib=0)
+
+    scoped = export_current()
+    assert [row.current for row in scoped.comparisons] == ["2026-12"]
+    with pytest.raises(ValueError, match="explicitly scoped"):
+        preliminary_export.export(state, scoped.engine_version, tmp_path / "unscoped.json",
+                                  scratch_mib=16, min_free_mib=0)
+    with pytest.raises(ValueError, match="explicit publication opt-in"):
+        daily_research.verify_candidate(candidate, history_path)
+    daily_research.verify_candidate(candidate, history_path, recovery_mode="provisional")
+    bundle = tmp_path / "rollover"
+    args = dict(active_export=active_path, active_history=history_path, active_state=state, next_export=candidate,
+                next_state=state, as_of=cutoff, min_free_mib=0, database_only_readiness=True, recovery_mode="provisional")
+    rollover.publish_preliminary(bundle, **args)
+    current_path, current_history = rollover.activation_paths(bundle)
+    months = history.read_history(current_history).months
+    assert months["2026-11"] == november
+    december = months["2026-12"]
+    assert december.headline.provisional_ingestion_recoveries[0].failed_run_id == "43"
+    assert december.headline.observation_cutoff == cutoff
+
+    # Replaying a recovered schema is not permission to revise accepted November prices.
+    next_day = date(2026, 12, 13)
+    for row in prices:
+        if row["date"] == date(2026, 11, 1) and row["category"] == "01":
+            row["price"] *= 1.001
+    values["runs"].append(("public", dict(values["runs"][-1][1], id=45, data_date="2026-11-01")))
+    cutoff = next_day
+    export_current()
+    with pytest.raises(ValueError, match="Historical revisions require explicit review"):
+        rollover.publish_preliminary(bundle, **(args | {"as_of": cutoff}))
+    assert rollover.activation_paths(bundle) == (current_path, current_history)
 
 
 def test_committed_export_api_and_last_good(committed, monkeypatch):

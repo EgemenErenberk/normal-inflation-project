@@ -1,9 +1,21 @@
 """Explicit operator authorization for a metadata-bracketed schema replay."""
 from datetime import date, datetime, timezone
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import re
 
 from . import ingestion_metadata as metadata
+
+PROVISIONAL_CATALOG = ContextVar("provisional_ingestion_catalog", default=False)
+
+
+@contextmanager
+def catalog_mode(mode):
+    token = PROVISIONAL_CATALOG.set(mode == "provisional")
+    try:
+        yield
+    finally:
+        PROVISIONAL_CATALOG.reset(token)
 
 
 def require(condition, reason):
@@ -91,13 +103,82 @@ def require_active_approval(proof, now):
             f"approval for {proof['schema']} is stale or not yet effective")
 
 
-def authorize(current, previous, sources, requested, accepted):
+def completed_recoveries(runs, now):
+    """Pair each completed failure with the first later completed success."""
+    pending, pairs = [], []
+    for row in runs:
+        start, finish = row["started_at"], row["finished_at"]
+        require(start is not None and finish is not None and start <= finish <= now,
+                "unfinished or invalid ingestion run")
+        require(row["status"] in {"failed", "success"}, "unsupported ingestion status")
+        if row["status"] == "failed":
+            pending.append(row)
+        else:
+            remaining = []
+            for failed in pending:
+                if failed["finished_at"] <= start:
+                    pairs.append((failed, row))
+                else:
+                    remaining.append(failed)
+            pending = remaining
+    require(not pending, "failed ingestion has no subsequent completed success")
+    return pairs
+
+
+def provisional_recoveries(current, sources, accepted, previous_entries, mode):
+    verified = {(entry["proof"]["schema"], "1" + run["id"]) for entry in accepted
+                for run in entry["proof"]["failed"]}
+    if mode == "strict":
+        require(all((entry["schema"], entry["rows"][0][1]) in verified for entry in previous_entries),
+                "provisional recovery still requires independent verification")
+        return [], set(), set()
+
+    entries, allowed, replay = [], set(), set()
+    previous = {(entry["schema"], entry["rows"][0][1]): entry for entry in previous_entries}
+    now = datetime.now(timezone.utc)
+    with closing(metadata.connect_readonly(current)) as db:
+        for schema in sorted({metadata.CATEGORY_SCHEMA_MAP[code] for code in sources}):
+            raw = db.execute("""SELECT schema,id,started_at,finished_at,data_date,status,git_commit
+                FROM runs WHERE schema=?""", (schema,)).fetchall()
+            runs = [{"started_at": timestamp(metadata.value(row[2])),
+                     "finished_at": timestamp(metadata.value(row[3])), "status": metadata.value(row[5]),
+                     "raw": row} for row in raw]
+            runs.sort(key=lambda row: (row["started_at"], int(metadata.value(row["raw"][1]))))
+            for failed, successor in completed_recoveries(runs, now):
+                row = failed["raw"]
+                key = (schema, row[1])
+                if key in verified:
+                    continue
+                categories = sorted(code for code, owner in metadata.CATEGORY_SCHEMA_MAP.items() if owner == schema)
+                require(set(categories) <= sources, f"archive does not include all categories for {schema}")
+                entry = {"schema": schema, "raw_categories": categories,
+                         "rows": [list(row), list(successor["raw"])],
+                         "provenance": "subsequent_completed_success",
+                         "coverage_verified": False, "catalog_completed": False}
+                earlier = previous.pop(key, None)
+                require(earlier is None or earlier == entry, "previously recorded provisional recovery changed")
+                if earlier is None:
+                    replay.update(categories)
+                entries.append(entry)
+                allowed.add(row)
+    require(previous.keys() <= verified, "previously recorded provisional recovery disappeared")
+    return entries, allowed, replay
+
+
+def authorize(current, previous, sources, requested, accepted, provisional=()):
     if not requested and not accepted:
         return accepted, set(), set()
     now = datetime.now(timezone.utc)
     allowed, replay = set(), set()
     updated = list(accepted)
     with closing(metadata.connect_readonly(current)) as db:
+        for entry in provisional:
+            for row in entry["rows"]:
+                current_row = db.execute(
+                    f"SELECT schema,{','.join(metadata.TABLES['runs'])} FROM runs WHERE schema=? AND id=?",
+                    row[:2],
+                ).fetchone()
+                require(list(current_row or ()) == row, "previously recorded provisional run changed")
         for entry in accepted:
             proof = entry["proof"]
             rows = [run_row(db, proof["schema"], run, "failed") for run in proof["failed"]]
@@ -114,7 +195,9 @@ def authorize(current, previous, sources, requested, accepted):
             rows = [run_row(db, schema, run, "failed") for run in proof["failed"]]
             for row in rows:
                 prior = db.execute("SELECT 1 FROM prior.runs WHERE schema=? AND id=?", row[:2]).fetchone()
-                require(prior is None, f"{schema} run {metadata.value(row[1])} already exists in the baseline")
+                provisional_match = any(entry["rows"][0] == list(row) for entry in provisional)
+                require(prior is None or provisional_match,
+                        f"{schema} run {metadata.value(row[1])} already exists in the baseline")
             rows.append(run_row(db, schema, proof["recovery"], "success"))
             allowed.update(rows[:-1])
             replay.update(proof["raw_categories"])

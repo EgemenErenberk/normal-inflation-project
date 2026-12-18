@@ -45,6 +45,15 @@ class ResearchWeights(BaseModel):
     status: Literal["annual_weights", "previous_year_preview"]
 
 
+class ProvisionalIngestionRecovery(BaseModel):
+    schema_name: str
+    failed_run_id: str
+    recovery_run_id: str
+    provenance: Literal["subsequent_completed_success"]
+    coverage_verified: Literal[False] = False
+    catalog_completed: Literal[False] = False
+
+
 class PreliminaryComparison(BaseModel):
     previous: Month
     current: Month
@@ -68,6 +77,7 @@ class PreliminaryComparison(BaseModel):
     link_evidence: HeadlineLinkEvidence | None = None
     jevons: JevonsComparison | None = None
     research_weights: ResearchWeights | None = None
+    provisional_ingestion_recoveries: list[ProvisionalIngestionRecovery] | None = None
 
 
 def previous_year_preview(row):
