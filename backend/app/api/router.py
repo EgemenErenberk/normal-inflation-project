@@ -19,7 +19,9 @@ from ..schemas import (
     ProductPriceOut,
     RetailerOut,
 )
-from ..services import category_inflation, market_data, preliminary_export, preliminary_history, preliminary_inflation
+from ..services import (
+    category_inflation, coicop_explorer, market_data, preliminary_export, preliminary_history, preliminary_inflation,
+)
 from ..services.preliminary_index_policy import (
     HeadlineLevel, HeadlineSeriesPoint, ResearchMonth, headline_level, headline_levels, read_policy, research_months,
 )
@@ -91,6 +93,75 @@ def dashboard_history(response):
         raise HTTPException(503, "Öncü hesaplama geçmişi okunamadı.") from error
     response.headers["X-Inflation-History-Status"] = status
     return history, status
+
+
+def explorer_record(period, response):
+    category_time_window(period, period, None)
+    history, _ = dashboard_history(response)
+    return history.months.get(period) if history else None
+
+
+def require_coicop(code):
+    if code not in coicop_explorer.reference()[0]:
+        raise HTTPException(404, "COICOP kodu bulunamadı.")
+
+
+@router.get("/preview/coicop", tags=["preview"])
+def read_coicop_roots(period: preliminary_inflation.Month, response: Response):
+    record = explorer_record(period, response)
+    return [coicop_explorer.node(code, period, record) for code in coicop_explorer.reference()[1][""]]
+
+
+@router.get("/preview/coicop/search", tags=["preview"])
+def search_coicop(period: preliminary_inflation.Month, response: Response,
+                  q: str = Query(min_length=1, max_length=120), limit: int = Query(30, ge=1, le=100)):
+    record = explorer_record(period, response)
+    if not q.strip():
+        raise HTTPException(422, "Arama metni boş olamaz.")
+    codes = sorted(coicop_explorer.search(q), key=lambda code: (code != q.strip(), code))
+    return [coicop_explorer.node(code, period, record) for code in codes[:limit]]
+
+
+@router.get("/preview/coicop/contributions", tags=["preview"])
+def read_coicop_contributions(period: preliminary_inflation.Month, response: Response,
+                             level: int = Query(7), limit: int = Query(10, ge=1, le=50)):
+    if level not in coicop_explorer.LEVELS:
+        raise HTTPException(422, "Geçersiz COICOP seviyesi.")
+    record = explorer_record(period, response)
+    if record is None:
+        return {"period": period, "positive": [], "negative": [],
+                "contribution_unavailable_reason": "missing_publication"}
+    rollups = coicop_explorer.rollups(record)
+    values = [(code, row["contribution_pp"]) for code, row in rollups.items()
+              if len(code) == level and row["contribution_pp"] is not None]
+    positive = sorted(((code, value) for code, value in values if value > 0), key=lambda pair: (-pair[1], pair[0]))
+    negative = sorted(((code, value) for code, value in values if value < 0), key=lambda pair: (pair[1], pair[0]))
+    return {"period": period,
+            "positive": [coicop_explorer.node(code, period, record) for code, _ in positive[:limit]],
+            "negative": [coicop_explorer.node(code, period, record) for code, _ in negative[:limit]],
+            "contribution_unavailable_reason": None if values else rollups["01"]["contribution_unavailable_reason"]}
+
+
+@router.get("/preview/coicop/{code}", tags=["preview"])
+def read_coicop_node(code: str, period: preliminary_inflation.Month, response: Response):
+    require_coicop(code)
+    record = explorer_record(period, response)
+    return {"node": coicop_explorer.node(code, period, record),
+            "children": [coicop_explorer.node(child, period, record)
+                         for child in coicop_explorer.reference()[1].get(code, ())]}
+
+
+@router.get("/preview/coicop/{code}/history", tags=["preview"])
+def read_coicop_history(code: str, start: preliminary_inflation.Month, end: preliminary_inflation.Month,
+                        response: Response):
+    require_coicop(code)
+    first, last, _ = category_time_window(start, end, None)
+    if (last.year - first.year) * 12 + last.month - first.month >= 36:
+        raise HTTPException(422, "En fazla 36 aylık geçmiş sorgulanabilir.")
+    history, _ = dashboard_history(response)
+    records = history.months if history else {}
+    periods = pd.period_range(first, last, freq="M").astype(str)
+    return [coicop_explorer.node(code, period, records.get(period), identity=False) for period in periods]
 
 
 @router.get("/preview/history/meta", tags=["preview"])
