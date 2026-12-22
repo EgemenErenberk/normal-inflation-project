@@ -2,11 +2,16 @@ import type { ReactNode } from 'react'
 import { Info } from 'lucide-react'
 import { isUsingMockData } from '@/services'
 
-export function PageIntro({ title, description, actions }: { title: string; description: ReactNode; actions?: ReactNode }) {
+export function PageIntro({ title, description, actions, heading: Heading = 'h2' }: {
+  title: string
+  description: ReactNode
+  actions?: ReactNode
+  heading?: 'h1' | 'h2'
+}) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight text-navy text-balance">{title}</h2>
+        <Heading className="text-xl font-semibold tracking-tight text-navy text-balance">{title}</Heading>
         <p className="mt-1 max-w-2xl text-sm text-muted text-pretty">{description}</p>
       </div>
       {actions}

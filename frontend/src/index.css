@@ -1,60 +1,57 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-
-  --color-background: #f4f6f9;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+  --color-background: #f5f7f7;
   --color-surface: #ffffff;
-  --color-surface-muted: #f8fafc;
-  --color-border: #e2e7ee;
-  --color-border-strong: #cfd7e2;
-
-  --color-navy: #0b1f3a;
-  --color-navy-soft: #16305a;
-  --color-ink: #0f1c2e;
-  --color-muted: #5b6b80;
-  --color-subtle: #8a98ab;
-
-  --color-accent: #2453c4;
-  --color-accent-soft: #e8eefb;
-
-  --color-up: #b42318;
-  --color-up-soft: #fdecea;
-  --color-down: #12784a;
-  --color-down-soft: #e6f4ed;
-  --color-warn: #a15c07;
-  --color-warn-soft: #fdf3e2;
-
-  --shadow-card: 0 1px 2px rgb(15 28 46 / 0.04), 0 1px 3px rgb(15 28 46 / 0.04);
+  --color-surface-muted: #eef3f2;
+  --color-border: #d8e2df;
+  --color-border-strong: #708782;
+  --color-navy: #172b29;
+  --color-navy-soft: #284841;
+  --color-ink: #172b29;
+  --color-muted: #465e59;
+  --color-subtle: #506a64;
+  --color-accent: #087367;
+  --color-accent-soft: #e0f1ed;
+  --color-up: #9a460f;
+  --color-up-soft: #fff1e5;
+  --color-down: #087367;
+  --color-down-soft: #e0f1ed;
+  --color-warn: #854718;
+  --color-warn-soft: #fff1e0;
+  --shadow-card: 0 1px 2px rgb(23 43 41 / 0.05);
+  --radius-control: 0.5rem;
+  --container-site: 82rem;
 }
 
 @layer base {
-  html {
-    -webkit-font-smoothing: antialiased;
-    font-feature-settings: 'cv11', 'ss01';
-  }
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-background font-sans text-ink; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+}
 
-  body {
-    @apply bg-background font-sans text-ink;
-  }
-
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-accent;
-  }
+@layer components {
+  .site-container { @apply mx-auto w-full max-w-site px-4 sm:px-6 lg:px-8; }
+  .site-link { @apply block rounded-control px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-muted hover:text-navy; }
+  .site-link[aria-current='page'] { @apply bg-accent-soft font-semibold text-accent; }
+  .footer-link { @apply rounded-sm underline decoration-border-strong underline-offset-4 hover:text-accent; }
+  .ui-button { @apply inline-flex min-h-10 items-center justify-center rounded-control border border-border-strong bg-surface px-3 text-sm font-medium text-navy hover:bg-surface-muted disabled:opacity-60; }
+  .ui-field { @apply min-h-10 rounded-control border border-border-strong bg-surface px-3 text-sm text-ink placeholder:text-subtle; }
+  .ui-status { @apply rounded-control border border-border px-3 py-2 text-sm; }
 }
 
 @utility num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
-}
-
-.recharts-wrapper :focus {
-  outline: none;
 }
 
 @keyframes source-panel-enter {
   from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse { animation: none; }
 }

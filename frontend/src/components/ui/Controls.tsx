@@ -1,4 +1,4 @@
-import type { ReactNode, SelectHTMLAttributes } from 'react'
+import { useId, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -25,6 +25,7 @@ export function SegmentedControl<T extends string>({
   size = 'md',
   className,
 }: SegmentedControlProps<T>) {
+  const name = useId()
   return (
     <div
       role="radiogroup"
@@ -34,21 +35,19 @@ export function SegmentedControl<T extends string>({
       {options.map((opt) => {
         const active = opt.value === value
         return (
-          <button
+          <label
             key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
             title={opt.title}
-            onClick={() => onChange(opt.value)}
             className={cn(
-              'rounded-md font-medium transition-colors',
-              size === 'sm' ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-xs',
+              'relative inline-flex min-h-8 cursor-pointer items-center rounded-md font-medium focus-within:outline-2 focus-within:outline-accent',
+              size === 'sm' ? 'px-2 text-[11px]' : 'px-2.5 text-xs',
               active ? 'bg-surface text-navy shadow-card ring-1 ring-border' : 'text-muted hover:text-navy',
             )}
           >
+            <input className="sr-only" type="radio" name={name} value={opt.value}
+              checked={active} onChange={() => onChange(opt.value)} />
             {opt.label}
-          </button>
+          </label>
         )
       })}
     </div>
@@ -62,7 +61,8 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export function Select({ label, options, placeholder, className, id, ...props }: SelectProps) {
-  const selectId = id ?? `select-${label.replace(/\s+/g, '-').toLowerCase()}`
+  const generatedId = useId()
+  const selectId = id ?? generatedId
   return (
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
       <label htmlFor={selectId} className="text-[11px] font-medium uppercase tracking-wide text-subtle">
@@ -71,7 +71,7 @@ export function Select({ label, options, placeholder, className, id, ...props }:
       <div className="relative">
         <select
           id={selectId}
-          className="h-9 w-full appearance-none rounded-lg border border-border bg-surface pl-3 pr-8 text-sm text-ink hover:border-border-strong"
+          className="ui-field w-full appearance-none pr-8"
           {...props}
         >
           {placeholder && <option value="">{placeholder}</option>}

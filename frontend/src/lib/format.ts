@@ -16,26 +16,32 @@ function getNumberFormatter(min: number, max: number) {
 }
 
 export function formatNumber(value: number | null | undefined, digits = 0) {
-  if (value == null) return '—'
-  return getNumberFormatter(digits, digits).format(value)
+  if (value == null || !Number.isFinite(value)) return '—'
+  return getNumberFormatter(digits, digits).format(displayValue(value, digits))
+}
+
+function displayValue(value: number, digits: number) {
+  return Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value
 }
 
 /** Turkish convention puts the percent sign first: %2,45 */
 export function formatPercent(value: number | null | undefined, digits = 2) {
-  if (value == null) return '—'
-  const abs = getNumberFormatter(digits, digits).format(Math.abs(value))
-  return `${value < 0 ? '−' : ''}%${abs}`
+  if (value == null || !Number.isFinite(value)) return '—'
+  const display = displayValue(value, digits)
+  const abs = getNumberFormatter(digits, digits).format(Math.abs(display))
+  return `${display < 0 ? '−' : ''}%${abs}`
 }
 
-export function formatSignedPercent(value: number, digits = 2) {
-  if (value === 0) return formatPercent(0, digits)
-  const abs = getNumberFormatter(digits, digits).format(Math.abs(value))
-  return `${value > 0 ? '+' : '−'}%${abs}`
+export function formatSignedPercent(value: number | null | undefined, digits = 2) {
+  const percent = formatPercent(value, digits)
+  return value != null && Number.isFinite(value) && displayValue(value, digits) > 0 ? `+${percent}` : percent
 }
 
-export function formatPoints(value: number, digits = 2) {
-  const abs = getNumberFormatter(digits, digits).format(Math.abs(value))
-  const sign = value > 0 ? '+' : value < 0 ? '−' : ''
+export function formatPoints(value: number | null | undefined, digits = 2) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const display = displayValue(value, digits)
+  const abs = getNumberFormatter(digits, digits).format(Math.abs(display))
+  const sign = display > 0 ? '+' : display < 0 ? '−' : ''
   return `${sign}${abs} puan`
 }
 

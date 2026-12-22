@@ -4,10 +4,9 @@ import { Search, X } from 'lucide-react'
 import type { CoicopCode, ProductPrice } from '@/types'
 import { usePrices, useProductHistory, useRetailers } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
-import { isUsingMockData } from '@/services'
+import { demoCategories, isUsingMockData } from '@/services'
 import { useDateRange } from '@/context/DateRangeContext'
 import { useCategoryReference } from './LiveInflationPage'
-import { COICOP_CATEGORIES } from '@/mocks/categories'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Card, CardHeader } from '@/components/ui/Card'
@@ -109,7 +108,7 @@ export function PricesPage() {
 
   const { range } = useDateRange()
   const categories = useCategoryReference(!isUsingMockData)
-  const categoryOptions = isUsingMockData ? COICOP_CATEGORIES : (categories.data ?? [])
+  const categoryOptions = isUsingMockData ? demoCategories : (categories.data ?? [])
   const { data: retailers } = useRetailers()
   const { data, error, isLoading, isValidating, mutate } = usePrices({ ...filters, ...(!isUsingMockData && { limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE }) })
   const { sorted, sort, toggle } = useSortable<ProductPrice, SortKey>(isUsingMockData ? data : data?.slice(0, PAGE_SIZE), ACCESSORS, { key: 'change', direction: 'desc' })

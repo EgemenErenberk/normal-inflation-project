@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react'
 
 export const CHART_COLORS = {
-  navy: '#0b1f3a',
-  accent: '#2453c4',
-  up: '#b42318',
-  down: '#12784a',
-  grid: '#e9edf3',
-  axis: '#8a98ab',
-  muted: '#cfd7e2',
+  navy: 'var(--color-navy)',
+  accent: 'var(--color-accent)',
+  up: 'var(--color-up)',
+  down: 'var(--color-down)',
+  grid: 'var(--color-border)',
+  axis: 'var(--color-subtle)',
+  muted: 'var(--color-border-strong)',
 }
 
-export const axisTickStyle = { fontSize: 11, fill: CHART_COLORS.axis, fontFamily: 'JetBrains Mono, monospace' }
+export const axisTickStyle = { fontSize: 11, fill: CHART_COLORS.axis, fontFamily: 'var(--font-mono)' }
 
 export interface TooltipRow {
   label: string

@@ -1,66 +1,49 @@
-import { useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
-import { Sidebar, SidebarContent } from './Sidebar'
+import { Suspense, useEffect } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Topbar } from './Topbar'
 import { findNavItem } from '@/config/navigation'
 import { useDateRange } from '@/context/DateRangeContext'
-import { ErrorState } from '@/components/ui/States'
+import { ErrorState, LoadingState } from '@/components/ui/States'
+import { DemoBadge } from '@/components/ui/Controls'
 
 export function AppLayout() {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const location = useLocation()
-  const { metaError, retryMeta, previewHistoryStale } = useDateRange()
+  const { pathname } = useLocation()
+  const { meta, metaError, retryMeta, previewHistoryStale } = useDateRange()
+  const item = findNavItem(pathname)
 
   useEffect(() => {
-    const item = findNavItem(location.pathname)
-    document.title = item ? `${item.label} | Enflasyon Analizi` : 'Enflasyon Analizi'
-  }, [location.pathname])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
-    document.addEventListener('keydown', onKey)
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = ''
-    }
-  }, [menuOpen])
+    document.title = item ? `${item.label} | Enflasyon Analizi` : 'Sayfa bulunamadı | Enflasyon Analizi'
+  }, [item])
 
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-sm"
       >
         İçeriğe geç
       </a>
-
-      <Sidebar />
-
-      {menuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Gezinme menüsü">
-          <button
-            type="button"
-            className="absolute inset-0 bg-navy/40"
-            aria-label="Menüyü kapat"
-            onClick={() => setMenuOpen(false)}
-          />
-          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] shadow-xl">
-            <SidebarContent onNavigate={() => setMenuOpen(false)} onClose={() => setMenuOpen(false)} />
-          </div>
+      <Topbar />
+      <main id="main-content" tabIndex={-1} className="site-container flex-1 py-6 lg:py-8">
+        {meta?.isDemo && <DemoBadge className="mb-4" />}
+        {previewHistoryStale && <p role="status" className="ui-status mb-4 bg-warn-soft text-warn">
+          Güncel geçmiş dosyası okunamadı. Son doğrulanmış sonuçlar gösteriliyor.
+        </p>}
+        <Suspense fallback={<LoadingState />}>
+          {metaError && item && item.to !== '/hakkinda'
+            ? <ErrorState error={metaError} onRetry={retryMeta} />
+            : <Outlet />}
+        </Suspense>
+      </main>
+      <footer className="border-t border-border bg-surface">
+        <div className="site-container flex flex-wrap items-center justify-between gap-x-8 gap-y-4 py-6 text-sm text-muted">
+          <p>Bağımsız enflasyon araştırması. Resmî TÜFE yayını değildir.</p>
+          <nav aria-label="Alt gezinme" className="flex flex-wrap gap-x-4 gap-y-2">
+            <Link className="footer-link" to="/kaynaklar">Veri Kaynakları</Link>
+            <Link className="footer-link" to="/hakkinda">Metodoloji ve Hakkımızda</Link>
+          </nav>
         </div>
-      )}
-
-      <div className="lg:pl-64">
-        <Topbar onOpenMenu={() => setMenuOpen(true)} />
-        <main id="main-content" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
-          {previewHistoryStale && <p role="status" className="mb-4 rounded border border-border bg-surface-muted p-3 text-sm">
-            Güncel geçmiş dosyası okunamadı. Son doğrulanmış sonuçlar gösteriliyor.
-          </p>}
-          {metaError ? <ErrorState error={metaError} onRetry={retryMeta} /> : <Outlet />}
-        </main>
-      </div>
+      </footer>
     </div>
   )
 }

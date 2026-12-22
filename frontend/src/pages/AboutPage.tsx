@@ -40,6 +40,7 @@ export function AboutPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageIntro
+        heading="h1"
         title="Hakkında"
         description="Platformun amacı, kullanılan sınıflama ve hesaplama yöntemi hakkında özet bilgi."
       />
@@ -47,12 +48,12 @@ export function AboutPage() {
         <div className="flex flex-col gap-4 lg:col-span-2">
           {SECTIONS.map((s) => (
             <Card key={s.title} className="p-5">
-              <h3 className="text-sm font-semibold text-navy">{s.title}</h3>
+              <h2 className="text-sm font-semibold text-navy">{s.title}</h2>
               <p className="mt-2 text-sm leading-relaxed text-muted text-pretty">{s.body}</p>
             </Card>
           ))}
           <Card className="p-5">
-            <h3 className="text-sm font-semibold text-navy">Hesaplama</h3>
+            <h2 className="text-sm font-semibold text-navy">Hesaplama</h2>
             {CALCULATION.map((method) => (
               <div key={method.title} className="mt-3">
                 <h4 className="text-sm font-medium text-navy">{method.title}</h4>

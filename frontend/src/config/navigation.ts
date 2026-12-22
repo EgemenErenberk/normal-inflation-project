@@ -8,7 +8,7 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Genel Bakış', description: 'Temel göstergeler ve enflasyon eğilimi', icon: LayoutDashboard },
+  { to: '/', label: 'Ana Sayfa', description: 'Temel göstergeler ve enflasyon eğilimi', icon: LayoutDashboard },
   { to: '/kategoriler', label: 'Kategori Analizi', description: 'COICOP ana harcama grupları', icon: PieChart },
   { to: '/fiyatlar', label: 'Fiyat Analizi', description: 'Ürün bazlı fiyat hareketleri', icon: Tags },
   { to: '/kaynaklar', label: 'Veri Kaynakları', description: 'Bağlı kaynaklar ve veri durumu', icon: Database },
@@ -17,5 +17,5 @@ export const NAV_ITEMS: NavItem[] = [
 
 export function findNavItem(pathname: string) {
   if (pathname === '/') return NAV_ITEMS[0]
-  return NAV_ITEMS.find((item) => item.to !== '/' && pathname.startsWith(item.to))
+  return NAV_ITEMS.find((item) => item.to !== '/' && (pathname === item.to || pathname.startsWith(item.to + '/')))
 }

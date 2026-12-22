@@ -6,6 +6,10 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-md bg-border/70', className)} aria-hidden="true" />
 }
 
+export function LoadingState() {
+  return <p role="status" className="py-8 text-sm text-muted">Sayfa yükleniyor…</p>
+}
+
 interface StateProps {
   title: string
   description?: ReactNode
@@ -48,7 +52,7 @@ export function ErrorState({ error, onRetry, className }: ErrorStateProps) {
         <button
           type="button"
           onClick={onRetry}
-          className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-navy hover:bg-surface-muted"
+          className="ui-button mt-1 gap-1.5"
         >
           <RotateCw className="size-3.5" aria-hidden="true" />
           Tekrar dene
