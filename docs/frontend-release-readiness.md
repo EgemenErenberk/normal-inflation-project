@@ -1,5 +1,7 @@
 # Phase 5 release readiness
 
+> Historical QA record. For the live host use the [Phase 6.1 package, active paths and rollback plan](coicop-live-compatibility.md). The Phase 5 backend overlay and manifest are superseded.
+
 **NO-GO for production.** Local publication QA passed. The deployed API predates the Explorer. A frontend-only rollout would break research navigation. The supplied market cases passed locally. The live application baseline, available capacity and rollback set have not been verified. Keep the current release active.
 
 Reviewed on `feature/frontend-redesign` at `475561f` plus local edits. Scope follows [the redesign plan](frontend-redesign-plan.md). Local evidence paths below are relative to `.demo-data/frontend-phase5/`. This ignored directory is outside the distribution and must stay local. No production requests, production DB, jobs or service changes were used.

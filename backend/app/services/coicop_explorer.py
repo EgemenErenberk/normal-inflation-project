@@ -4,11 +4,18 @@ from collections import defaultdict, OrderedDict
 import csv
 from functools import lru_cache
 from hashlib import sha256
+import json
 import math
+from pathlib import Path
 from threading import Lock
 import unicodedata
 
+from fastapi import HTTPException
+
+from ..database import settings
 from ..engine.common_basket import leaf_weights
+from .preliminary_history import read_history
+from .preliminary_rollover import activation_paths
 from .publish_inflation import REPO, WEIGHT_PATH, inputs
 
 ROOT = ""
@@ -150,7 +157,63 @@ def collect(record):
     return result
 
 
+_EVIDENCE = {"research_weights", "provisional_ingestion_recoveries"}
+
+
+def _legacy_object(pairs):
+    # Older Pydantic models ignore extra fields before validating the revision digest.
+    obj = dict(pairs)
+    if len(obj) != len(pairs) or any(obj.get(key) is not None for key in _EVIDENCE):
+        raise ValueError("Ambiguous or unsupported publication evidence")
+    return obj
+
+
+def _identity(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@lru_cache(maxsize=4)
+def _check_legacy_file(path, identity, section):
+    # Cache successful checks only, never the raw documents or a digest-only verdict.
+    raw = json.loads(path.read_bytes(), object_pairs_hook=_legacy_object)
+    if (not isinstance(raw, dict) or raw.get("format") != 1
+            or not isinstance(raw.get(section), dict if section == "months" else list)
+            or _identity(path) != identity):
+        raise ValueError("Invalid or changing publication")
+
+
+def _publication_evidence(record):
+    fields = _EVIDENCE.intersection(type(record.headline).model_fields)
+    if fields == _EVIDENCE:
+        return record.headline.research_weights, record.headline.provisional_ingestion_recoveries
+
+    try:
+        export, history = activation_paths(settings.PRELIMINARY_ROLLOVER_ROOT,
+                                           settings.PRELIMINARY_EXPORT_PATH, settings.PRELIMINARY_HISTORY_PATH)
+        if fields or not history:
+            raise ValueError("Unsupported comparison model or missing history")
+        path = Path(history).absolute()
+        identity = _identity(path)
+        _check_legacy_file(path, identity, "months")
+        if export:
+            source = Path(export).absolute()
+            _check_legacy_file(source, _identity(source), "comparisons")
+        # Bind the raw check to the exact digest-validated record served by history_for_api.
+        current = read_history(path)
+        if current.months.get(record.headline.current) is not record or _identity(path) != identity:
+            raise ValueError("Cannot verify the selected legacy revision")
+    except (OSError, ValueError, KeyError) as exc:
+        raise HTTPException(503, "Yayın kanıtları mevcut geçmiş okuyucusuyla doğrulanamadı.") from exc
+    return None, None
+
+
 def rollups(record):
+    _publication_evidence(record)
+    return _rollups(record)
+
+
+def _rollups(record):
     # The history reader verifies the result digest, including the item rows and Jevons evidence.
     key = record.revision.digest
     with _lock:
@@ -172,9 +235,9 @@ def node(code, period, record, *, identity=True):
                       breadcrumbs=[{"code": key, "name_tr": nodes[key]["name_tr"], "name_en": nodes[key]["name_en"]}
                                    for key in paths[code]])
     if record is not None:
-        result.update(rollups(record)[code])
+        weights, recoveries = _publication_evidence(record)
+        result.update(_rollups(record)[code])
         revision = record.revision
-        weights = record.headline.research_weights
         result.update(
             revision=revision.number, revision_digest=revision.digest,
             weight_identity=revision.provenance.weight_version,
@@ -182,8 +245,8 @@ def node(code, period, record, *, identity=True):
             weight_status=weights.status if weights else None,
             observation_cutoff=revision.provenance.observation_cutoff,
             publication_status=record.headline.status,
-            provisional=revision.headline_closed is not True or bool(record.headline.provisional_ingestion_recoveries),
-            provisional_ingestion_recoveries=record.headline.provisional_ingestion_recoveries or [],
+            provisional=revision.headline_closed is not True or bool(recoveries),
+            provisional_ingestion_recoveries=recoveries or [],
         )
     else:
         result.update(dict.fromkeys((
