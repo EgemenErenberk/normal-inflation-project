@@ -67,7 +67,9 @@ export function formatCompact(value: number) {
 
 const monthShort = new Intl.DateTimeFormat(LOCALE, { month: 'short', year: 'numeric' })
 const monthLong = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric' })
-const dateFormatter = new Intl.DateTimeFormat(LOCALE, { day: '2-digit', month: 'short', year: 'numeric' })
+const dateOptions = { day: '2-digit', month: 'short', year: 'numeric' } as const
+const dateFormatter = new Intl.DateTimeFormat(LOCALE, dateOptions)
+const calendarDateFormatter = new Intl.DateTimeFormat(LOCALE, { ...dateOptions, timeZone: 'UTC' })
 const dateTimeFormatter = new Intl.DateTimeFormat(LOCALE, {
   day: '2-digit',
   month: 'short',
@@ -86,7 +88,8 @@ export function formatPeriod(period: string, style: 'short' | 'long' = 'short') 
 }
 
 export function formatDate(iso: string) {
-  return dateFormatter.format(new Date(iso))
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso)
+  return (dateOnly ? calendarDateFormatter : dateFormatter).format(new Date(iso))
 }
 
 export function formatDateTime(iso: string) {

@@ -8,14 +8,17 @@ import {
 import type { DateRange } from '@/types'
 import { useDateRange } from '@/context/DateRangeContext'
 import { formatDate, formatDateTime, formatNumber, formatPercent, formatPeriod, formatPoints, formatSignedPercent } from '@/lib/format'
-import { getCategoryDetail, getCategorySummaries, type CategoryPeriod, type CategorySummary } from '@/services/categoryInflation'
+import { getCategoryDetail, getCategorySummaries, type CategoryDetail, type CategoryPeriod, type CategorySummary } from '@/services/categoryInflation'
 import { categoryChartData, categoryPanelState, type HistoricalMetric } from '@/services/categoryPresentation'
 import { Card, CardHeader } from '@/components/ui/Card'
-import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States'
+import { EmptyState, ErrorState, PublicationStale, Skeleton } from '@/components/ui/States'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { PageIntro } from '@/components/layout/PageIntro'
 import { explorerUrl } from '@/services/explorerPresentation'
 import { PeriodInflation } from '@/components/dashboard/PeriodInflation'
+import { previewPeriodMonths } from '@/services/previewPeriods'
+import { fencedPublication, type PublicationStamp } from '@/services/technicalPublication'
+import { addMonths } from '@/lib/utils'
 
 const STATUS: Record<CategoryPeriod['calculation_status'], string> = {
   complete: 'Tamamlandı', preliminary: 'Öncü · dönem henüz tamamlanmadı veya doğrulanmadı',
@@ -136,7 +139,7 @@ function History({ categories, detail = false }: { categories: CategorySummary[]
         </label>)}
       </fieldset>}
       {metric === 'price_index' && <p className="px-4 text-xs text-muted">
-        {detail && categories[0]?.base_period && <>Baz dönem {formatPeriod(categories[0].base_period, 'long')} = 100. </>}
+        {hasValues && detail && categories[0]?.base_period && <>Baz dönem {formatPeriod(categories[0].base_period, 'long')} = 100. </>}
         Seri, tamamlanan aylardaki geçerli ortak kategori sepeti bağlantılarıyla ilerler.
       </p>}
       {hasValues ? <div className="h-72 px-2 py-4">
@@ -163,11 +166,7 @@ function History({ categories, detail = false }: { categories: CategorySummary[]
   )
 }
 
-function CategoryDetails({ code, range, month }: { code: string; range: DateRange; month: string }) {
-  const { data, error, mutate } = useSWR(['category-inflation-detail', code, range.start, range.end, month],
-    () => getCategoryDetail(code, range, month))
-  if (error) return <Card><ErrorState error={error} onRetry={() => mutate()} /></Card>
-  if (!data) return <Skeleton className="h-72" />
+function CategoryDetails({ code, data }: { code: string; data: CategoryDetail }) {
   const row = data.current
   const items = row.items.filter((item) => item.monthly != null)
     .sort((a, b) => (b.monthly ?? 0) - (a.monthly ?? 0))
@@ -234,8 +233,18 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
   const { previewPage } = useDateRange()
   const [month, setMonth] = useState(initialMonth && initialMonth >= range.start && initialMonth <= range.end ? initialMonth : undefined)
   const [sort, setSort] = useState('code')
-  const { data, error, mutate } = useSWR(['category-inflation', range.start, range.end, undefined],
-    () => getCategorySummaries(range))
+  const { data: result, error, mutate } = useSWR(
+    ['technical-category', range.start, range.end, range.preset, code, code ? month : undefined], async () => {
+      const load = async (observe?: (headers: Headers) => void) => {
+        const summaries = await getCategorySummaries(range, undefined, observe)
+        const detail = code && summaries.length
+          ? await getCategoryDetail(code, range, month ?? summaries[0].current.current_period, observe) : null
+        return { summaries, detail }
+      }
+      if (!previewPage) return { data: await load(), stamp: undefined as PublicationStamp | undefined, stale: false }
+      return fencedPublication({ start: addMonths(range.start, -previewPeriodMonths(range.preset)), end: range.end }, load)
+    }, { shouldRetryOnError: false })
+  const data = result?.data.summaries
   const state = categoryPanelState(data, error)
   if (state === 'error') return <Card><ErrorState error={error} onRetry={() => mutate()} /></Card>
   if (!data) return <div className="grid gap-3 sm:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-36" />)}</div>
@@ -254,6 +263,7 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
   })
   return (
     <>
+      <PublicationStale stale={result?.stale ?? false} />
       <label className="flex flex-wrap items-center gap-2 text-sm text-muted">Karşılaştırma ayı
         <select className="rounded border border-border bg-surface p-2 text-navy" value={selected} onChange={(e) => setMonth(e.target.value)}>
           {data[0].historical_series.slice().reverse().map((row) =>
@@ -261,8 +271,9 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
         </select>
       </label>
       {code ? <>
-        {previewPage && <PeriodInflation range={{ ...range, end: selected }} series={code} />}
-        <CategoryDetails code={code} range={range} month={selected} />
+        {result?.stamp && <PeriodInflation range={{ ...range, end: selected }} series={code} stamp={result.stamp}
+          refresh={() => void mutate()} />}
+        {result?.data.detail && <CategoryDetails code={code} data={result.data.detail} />}
       </> : <>
         <label className="flex flex-wrap items-center gap-2 text-sm text-muted">Kartları sırala
           <select className="rounded border border-border bg-surface p-2 text-navy" value={sort} onChange={(e) => setSort(e.target.value)}>

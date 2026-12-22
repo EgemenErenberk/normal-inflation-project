@@ -1,5 +1,5 @@
 import type { DateRange } from '@/types'
-import { apiGet } from './apiClient'
+import { apiGet, apiGetPublication } from './apiClient'
 import { env } from '@/config/env'
 
 export type ResearchMethod = 'jevons' | 'root_mean_square'
@@ -47,9 +47,9 @@ export interface PreliminaryComparison {
   } | null
 }
 
-export const getPreliminaryInflation = (range: DateRange) =>
+export const getPreliminaryInflation = (range: DateRange, onHeaders?: (headers: Headers) => void) =>
   apiGet<PreliminaryComparison[]>(env.preliminaryDashboard ? '/preview/comparisons' : '/inflation/preliminary',
-    { start: range.start, end: range.end })
+    { start: range.start, end: range.end }, onHeaders)
 
 export const getPreliminaryMeta = () => apiGet<{
   reference_period: string
@@ -66,7 +66,8 @@ export const getPreviewHistoryMeta = () => apiGet<{
   history_status: 'current' | 'stale'
 } | null>('/preview/history/meta')
 
-export const getPreviewPeriod = (end: string, months: number, series = 'headline', method?: ResearchMethod) => apiGet<{
+export const getPreviewPeriod = (end: string, months: number, series = 'headline', method?: ResearchMethod,
+                                  onHeaders?: (headers: Headers) => void) => apiGet<{
   start: string
   end: string
   months: number
@@ -75,7 +76,7 @@ export const getPreviewPeriod = (end: string, months: number, series = 'headline
   reason: string | null
   missing_months: string[]
   incomplete_window: boolean
-}>('/preview/history/period', { end, months, series, method })
+}>('/preview/history/period', { end, months, series, method }, onHeaders)
 
 export interface HeadlineSeriesPoint {
   recovery_dependencies?: ProvisionalIngestionRecovery[]
@@ -102,7 +103,11 @@ export interface ResearchIndicator extends HeadlineSeriesPoint {
   observation_status: 'closed' | 'open' | 'unknown'
 }
 
-export const getResearchSeries = ({ start, end }: Pick<DateRange, 'start' | 'end'>, onHeaders?: (headers: Headers) => void) =>
-  apiGet<{ period: string; primary: ResearchIndicator; alternative: ResearchIndicator }[]>(
-    '/preview/history/research-series', { start, end }, onHeaders,
-  )
+export interface ResearchMonth {
+  period: string
+  primary: ResearchIndicator
+  alternative: ResearchIndicator
+}
+
+export const getResearchSeries = ({ start, end }: Pick<DateRange, 'start' | 'end'>) =>
+  apiGetPublication<ResearchMonth[]>('/preview/history/research-series', { start, end })

@@ -1,4 +1,4 @@
-import { apiGet } from './apiClient'
+import { apiGetPublication } from './apiClient'
 
 export interface HomepageCoicopRow {
   code: string
@@ -11,10 +11,10 @@ export interface HomepageCoicopRow {
 }
 
 export const getHomepageCategories = (period: string) =>
-  apiGet<HomepageCoicopRow[]>('/preview/coicop', { period })
+  apiGetPublication<HomepageCoicopRow[]>('/preview/coicop', { period })
 
 export const getHomepageContributions = (period: string) =>
-  apiGet<{
+  apiGetPublication<{
     period: string
     positive: HomepageCoicopRow[]
     negative: HomepageCoicopRow[]

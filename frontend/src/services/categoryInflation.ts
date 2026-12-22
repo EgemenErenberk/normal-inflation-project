@@ -54,9 +54,9 @@ export interface CategoryDetail extends CategorySummary {
 const params = ({ start, end }: DateRange, month?: string) => ({ start, end, month })
 const categoryPath = () => env.preliminaryDashboard ? '/preview/categories' : '/inflation/categories'
 
-export const getCategorySummaries = (range: DateRange, month?: string) =>
-  apiGet<CategorySummary[]>(categoryPath(), params(range, month))
+export const getCategorySummaries = (range: DateRange, month?: string, onHeaders?: (headers: Headers) => void) =>
+  apiGet<CategorySummary[]>(categoryPath(), params(range, month), onHeaders)
 
-export const getCategoryDetail = (code: string, range: DateRange, month?: string) =>
-  apiGet<CategoryDetail>(categoryPath() + '/' + code, params(range, month))
+export const getCategoryDetail = (code: string, range: DateRange, month?: string, onHeaders?: (headers: Headers) => void) =>
+  apiGet<CategoryDetail>(categoryPath() + '/' + code, params(range, month), onHeaders)
 

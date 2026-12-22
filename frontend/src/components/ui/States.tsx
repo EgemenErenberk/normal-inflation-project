@@ -10,6 +10,12 @@ export function LoadingState() {
   return <p role="status" className="py-8 text-sm text-muted">Sayfa yükleniyor…</p>
 }
 
+export function PublicationStale({ stale }: { stale: boolean }) {
+  return stale && <p role="status" className="ui-status bg-warn-soft text-warn">
+    Güncel geçmiş okunamadı. Son erişilebilir yayın gösteriliyor.
+  </p>
+}
+
 interface StateProps {
   title: string
   description?: ReactNode

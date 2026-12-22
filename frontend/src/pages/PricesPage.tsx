@@ -70,12 +70,13 @@ function ProductHistoryPanel({ productId, onClose }: { productId: string; onClos
           <ErrorState error={error} onRetry={() => mutate()} />
         ) : isLoading || !data ? (
           <Skeleton className="h-64" />
-        ) : data.observations.length < 2 ? (
-          <EmptyState title="Yeterli gözlem yok" description="Bu ürün için seçili aralıkta grafik çizilecek kadar fiyat gözlemi bulunmuyor." />
+        ) : !data.observations.length ? (
+          <EmptyState title="Fiyat gözlemi yok" description="Bu ürünün seçili aralıkta kayıtlı fiyatı bulunmuyor." />
         ) : (
           <>
-            <PriceHistoryChart data={data.observations} unit={data.unit} />
-            {first != null && first > 0 && last != null && (
+            {data.observations.length >= 2 ? <PriceHistoryChart data={data.observations} unit={data.unit} />
+              : <p className="text-sm text-muted">Bu aralıkta tek fiyat gözlemi var.</p>}
+            {data.observations.length >= 2 && first != null && first > 0 && last != null && (
               <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3 text-xs">
                 <div>
                   <dt className="text-subtle">İlk gözlem</dt>
@@ -93,6 +94,18 @@ function ProductHistoryPanel({ productId, onClose }: { productId: string; onClos
                 </div>
               </dl>
             )}
+            <details className="mt-4 rounded-control border border-border px-3 py-2 text-sm"
+              open={data.observations.length === 1 || undefined}>
+              <summary className="cursor-pointer py-1 font-medium text-accent">Tarihe göre gözlenen fiyatlar</summary>
+              <table className="mt-2 w-full text-left">
+                <caption className="sr-only">Seçilen ürünün kaydedilen fiyatları</caption>
+                <thead><tr><th scope="col">Gözlem tarihi</th><th scope="col">Fiyat</th></tr></thead>
+                <tbody>{data.observations.map((observation) => <tr key={observation.date} className="border-t border-border">
+                  <td className="py-2">{formatDate(observation.date)}</td>
+                  <td className="num py-2">{formatCurrency(observation.price)}{data.unit && ` / ${data.unit}`}</td>
+                </tr>)}</tbody>
+              </table>
+            </details>
           </>
         )}
       </div>
@@ -131,6 +144,10 @@ export function PricesPage() {
   useEffect(() => {
     setPage(0)
   }, [filters.retailerId, filters.categoryCode, filters.search, range?.start, range?.end, sort.key, sort.direction])
+
+  useEffect(() => {
+    setSelectedId(null)
+  }, [filters.retailerId, filters.categoryCode, filters.search, range?.start, range?.end, page])
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -371,12 +388,14 @@ export function PricesPage() {
         )}
       </Card>
 
-      {selectedId && <section ref={historyPanel} tabIndex={-1} aria-label="Seçilen ürünün fiyat geçmişi">
-        <ProductHistoryPanel productId={selectedId} onClose={() => {
-          setSelectedId(null)
-          historyTrigger.current?.focus()
-        }} />
-      </section>}
+      {selectedId && visible.some((row) => row.productId === selectedId) && (
+        <section ref={historyPanel} tabIndex={-1} aria-label="Seçilen ürünün fiyat geçmişi">
+          <ProductHistoryPanel productId={selectedId} onClose={() => {
+            setSelectedId(null)
+            historyTrigger.current?.focus()
+          }} />
+        </section>
+      )}
     </div>
   )
 }

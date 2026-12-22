@@ -49,3 +49,11 @@ export async function apiGet<T>(path: string, query?: Record<string, QueryValue>
   onHeaders?.(response.headers)
   return (await response.json()) as T
 }
+
+export async function apiGetPublication<T>(path: string, query: Record<string, QueryValue>) {
+  let status: string | null = null
+  const data = await apiGet<T>(path, query, (headers) => {
+    status = headers.get('X-Inflation-History-Status')
+  })
+  return { data, status, stale: status === 'stale' }
+}

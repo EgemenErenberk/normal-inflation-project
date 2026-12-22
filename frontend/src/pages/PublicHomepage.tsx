@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Bus, House, Pill, Search, Shi
 import { Link } from 'react-router-dom'
 import useSWR from 'swr'
 import { HeadlineSeriesChart } from '@/components/charts/HeadlineSeriesChart'
-import { ErrorState, Skeleton } from '@/components/ui/States'
+import { ErrorState, PublicationStale, Skeleton } from '@/components/ui/States'
 import { DATE_RANGE_PRESETS, useDateRange } from '@/context/DateRangeContext'
 import { formatDate, formatNumber, formatPercent, formatPeriod, formatPoints, formatSignedPercent } from '@/lib/format'
 import { addMonths } from '@/lib/utils'
@@ -103,21 +103,26 @@ function Hero({ point, points, pending, failed }: {
   )
 }
 
-function Everyday({ point }: { point: ResearchIndicator }) {
-  const { data, error, mutate } = useSWR(['home-coicop', point.period, point.revision_digest],
+function Everyday({ point, refresh }: { point: ResearchIndicator; refresh: () => void }) {
+  const { data: result, error, mutate } = useSWR(['home-coicop', point.period, point.revision_digest],
     () => getHomepageCategories(point.period))
-  const rows = new Map(data?.filter((row) => matchesHomepageRevision(row, point)).map((row) => [row.code, row]))
+  const data = result?.data
+  const mismatch = data?.some((row) => !matchesHomepageRevision(row, point))
+  const rows = new Map(data?.map((row) => [row.code, row]))
   return <section aria-labelledby="home-everyday">
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
       <div>
         <h2 id="home-everyday" className="text-2xl font-semibold tracking-tight sm:text-3xl">Günlük hayatın enflasyonu</h2>
         <p className="mt-1 text-sm text-muted">{formatPeriod(point.period, 'long')} · Aylık fiyat değişimi</p>
       </div>
-      <Link to="/kategoriler" className="footer-link inline-flex min-h-9 items-center gap-2 text-sm font-medium">
+      <Link to={`/kategoriler?ay=${point.period}`} className="footer-link inline-flex min-h-9 items-center gap-2 text-sm font-medium">
         Tüm kategoriler <ArrowRight size={15} aria-hidden="true" />
       </Link>
     </div>
-    {error ? <ErrorState error={error} onRetry={() => void mutate()} />
+    <PublicationStale stale={result?.stale ?? false} />
+    {mismatch ? <ErrorState error={new Error('Kategori sonuçları seçili yayınla eşleşmiyor.')}
+      onRetry={() => { refresh(); void mutate() }} />
+      : error ? <ErrorState error={error} onRetry={() => void mutate()} />
       : data && !rows.size ? <p className="mt-4 text-sm text-muted">Bu yayınla eşleşen kategori sonuçları bulunamadı.</p>
       : <ul className="mt-4 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
         {everyday.map(({ code, label, Icon }) => {
@@ -157,17 +162,21 @@ function MoversList({ rows, positive }: { rows: HomepageCoicopRow[]; positive: b
   </div>
 }
 
-function Movers({ point }: { point: ResearchIndicator }) {
-  const { data, error, mutate } = useSWR(['home-contributions', point.period, point.revision_digest],
+function Movers({ point, refresh }: { point: ResearchIndicator; refresh: () => void }) {
+  const { data: result, error, mutate } = useSWR(['home-contributions', point.period, point.revision_digest],
     () => getHomepageContributions(point.period))
+  const data = result?.data
   const matches = (row: HomepageCoicopRow) => matchesHomepageRevision(row, point) && row.contribution_pp !== null
   const mismatch = data && (data.period !== point.period || [...data.positive, ...data.negative].some((row) => !matches(row)))
   return <section aria-labelledby="home-contributions" className="rounded-xl border border-border bg-surface p-5 sm:p-7">
     <h2 id="home-contributions" className="text-xl font-semibold tracking-tight sm:text-2xl">Enflasyonu en çok etkileyen kalemler</h2>
     <p className="mt-2 text-sm leading-relaxed text-muted">Aylık Jevons sonucuna katkı, yüzde puan cinsinden.</p>
-    {error ? <ErrorState error={error} onRetry={() => void mutate()} />
+    <PublicationStale stale={result?.stale ?? false} />
+    {mismatch ? <ErrorState error={new Error('Katkı sıralaması seçili yayınla eşleşmiyor.')}
+      onRetry={() => { refresh(); void mutate() }} />
+      : error ? <ErrorState error={error} onRetry={() => void mutate()} />
       : !data ? <Skeleton className="mt-4 h-20" />
-        : mismatch || data.contribution_unavailable_reason ? <p className="mt-4 text-sm text-muted">Bu yayın için doğrulanmış katkı sıralaması bulunmuyor.</p>
+        : data.contribution_unavailable_reason ? <p className="mt-4 text-sm text-muted">Bu yayın için doğrulanmış katkı sıralaması bulunmuyor.</p>
           : <div className="mt-5 grid gap-5 lg:grid-cols-2">
             <MoversList rows={data.positive} positive />
             <MoversList rows={data.negative} positive={false} />
@@ -188,22 +197,24 @@ export function PublicHomepage() {
 
 function HomepagePublication({ range, first }: { range: DateRange; first?: string | null }) {
   const { data, error, mutate } = useSWR(['research-series', range.start, range.end], () => getResearchSeries(range))
-  const points = data?.map((month) => month.primary) ?? []
+  const points = data?.data.map((month) => month.primary) ?? []
   const inRange = latestJevons(points)
   const earlier = data && !inRange && first && first < range.start
     ? { ...range, start: first, end: addMonths(range.start, -1) } : null
   const fallback = useSWR(earlier ? ['research-series', earlier.start, earlier.end] : null,
-    () => earlier ? getResearchSeries(earlier) : [])
-  const latest = inRange ?? latestJevons(fallback.data?.map((month) => month.primary) ?? [])
+    () => earlier ? getResearchSeries(earlier) : undefined)
+  const latest = inRange ?? latestJevons(fallback.data?.data.map((month) => month.primary) ?? [])
   const pending = (!data && !error) || (!!earlier && !fallback.data && !fallback.error)
+  const refresh = () => { void mutate(); if (earlier) void fallback.mutate() }
 
   return <div className="space-y-8 sm:space-y-10">
+    <PublicationStale stale={!!(data?.stale || fallback.data?.stale)} />
     <Hero point={latest} points={points} pending={pending} failed={!!(error || fallback.error)} />
     {(error || fallback.error) && <ErrorState error={error || fallback.error}
       onRetry={() => { if (error) void mutate(); else void fallback.mutate() }} />}
-    {latest && <Everyday point={latest} />}
+    {latest && <Everyday point={latest} refresh={refresh} />}
     <div className={latest ? 'grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}>
-      {latest && <Movers point={latest} />}
+      {latest && <Movers point={latest} refresh={refresh} />}
       <Discovery period={latest?.period} />
     </div>
   </div>

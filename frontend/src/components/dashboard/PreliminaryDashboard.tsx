@@ -3,12 +3,15 @@ import useSWR from 'swr'
 import { useSearchParams } from 'react-router-dom'
 import { useDateRange } from '@/context/DateRangeContext'
 import { formatDate, formatDateTime, formatNumber, formatPercent, formatPeriod, formatSignedPercent } from '@/lib/format'
-import { getPreliminaryInflation, getPreviewHistoryMeta } from '@/services/preliminaryInflation'
+import { getPreliminaryInflation, getResearchSeries } from '@/services/preliminaryInflation'
 import { previewMonths, previewStatus } from '@/services/previewPresentation'
+import { previewPeriodMonths } from '@/services/previewPeriods'
+import { fencedPublication } from '@/services/technicalPublication'
+import { addMonths } from '@/lib/utils'
 import type { DateRange } from '@/types'
 import { InflationTrendChart } from '@/components/charts/InflationTrendChart'
 import { Card, CardHeader } from '@/components/ui/Card'
-import { ErrorState, Skeleton } from '@/components/ui/States'
+import { ErrorState, PublicationStale, Skeleton } from '@/components/ui/States'
 import { PreliminaryCoverageDetails } from './CoverageDetails'
 import { ResearchIndexPanel } from './ResearchIndexPanel'
 
@@ -25,21 +28,36 @@ function PreviewComparisons({ range, initialMonth }: { range: DateRange; initial
   const [month, setMonth] = useState(initialMonth)
   const [showRmsHistory, setShowRmsHistory] = useState(false)
   const { meta } = useDateRange()
-  const { data: history } = useSWR('preview-history-meta', getPreviewHistoryMeta)
-  const { data, error, mutate } = useSWR(['preview-comparisons', range.start, range.end],
-    () => getPreliminaryInflation(range))
+  const { data: result, error, mutate } = useSWR(['preview-comparisons', range.start, range.end, range.preset], async () => {
+    const verified = await fencedPublication({ start: addMonths(range.start, -previewPeriodMonths(range.preset)), end: range.end },
+      (observe) => Promise.all([getPreliminaryInflation(range, observe), getResearchSeries(range)]))
+    const [comparisons, series] = verified.data
+    const revisions = new Map(verified.revisions.map(({ period, digest }) => [period, digest]))
+    if (series.status !== (verified.stale ? 'stale' : 'current') ||
+        series.data.length !== comparisons.length || series.data.some(({ period, primary, alternative }) => {
+      const digest = revisions.get(period) ?? null
+      const row = comparisons.find((comparison) => comparison.current === period)
+      return primary.revision_digest !== digest || alternative.revision_digest !== digest ||
+        primary.monthly_pct !== (row?.jevons?.monthly_pct ?? null) ||
+        alternative.monthly_pct !== (row?.monthly_pct ?? null) ||
+        (!!row?.observation_cutoff && primary.observation_cutoff !== row.observation_cutoff)
+    })) throw new Error('Aylık karşılaştırma ile endeks serisi aynı yayın revizyonuna ait değil.')
+    return { ...verified, comparisons, series: series.data }
+  }, { shouldRetryOnError: false })
   if (error) return <ErrorState error={error} onRetry={() => void mutate()} />
-  if (!data) return <Skeleton className="h-40" />
-  const { available, current, previous, latest } = previewMonths(data, month, history?.latest_monthly)
+  if (!result) return <Skeleton className="h-40" />
+  const data = result.comparisons
+  const { available, current, previous, latest } = previewMonths(data, month)
   const rate = (value: number | null | undefined) => value == null ? '—' : formatSignedPercent(value)
   if (!current) return <section className="flex flex-col gap-3">
+    <PublicationStale stale={result.stale} />
     <Card className="p-5">
       <p>Seçilen aralıkta öncü aylık sonuç yok.</p>
       {latest && <p className="text-xs text-muted">
         Son öncü aylık değişim · Jevons · {formatPeriod(latest.current, 'long')} · {rate(latest.jevons?.monthly_pct)}
       </p>}
     </Card>
-    <ResearchIndexPanel range={range} />
+    <ResearchIndexPanel range={range} months={result.series} stamp={result.stamp} refresh={() => void mutate()} />
   </section>
   const cards = [
     { label: 'Öncü aylık değişim · Jevons', value: rate(current.jevons?.monthly_pct),
@@ -53,6 +71,7 @@ function PreviewComparisons({ range, initialMonth }: { range: DateRange; initial
     { label: 'Sepete giren / dışarıda kalan kalem', value: `${formatNumber(current.common_items)} / ${formatNumber(current.excluded_items)}` },
   ]
   return <section className="flex flex-col gap-3" aria-labelledby="preview-heading">
+    <PublicationStale stale={result.stale} />
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="preview-heading" className="text-sm font-semibold text-navy">Öncü enflasyon göstergeleri</h2>
       <label className="text-xs text-muted">Karşılaştırma ayı{' '}
@@ -104,7 +123,8 @@ function PreviewComparisons({ range, initialMonth }: { range: DateRange; initial
       </Card>)}
     </div>
     <PreliminaryCoverageDetails comparison={current} />
-    <ResearchIndexPanel range={range} month={current.current} />
+    <ResearchIndexPanel range={range} month={current.current} months={result.series} stamp={result.stamp}
+      refresh={() => void mutate()} />
     <Card>
       <CardHeader title={showRmsHistory ? 'Alternatif aylık değişim · RMS' : 'Öncü aylık değişim · Jevons'}
         description="Her ay kendi ortak sepetiyle hesaplanır. Ay içi sonuçlar geçicidir." />

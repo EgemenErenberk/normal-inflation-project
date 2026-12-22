@@ -64,20 +64,15 @@ function ResearchWindow({ range, selected, lastIngestion, refresh }: {
   range: Pick<DateRange, 'start' | 'end'>; selected: ExplorerRevision; lastIngestion?: string | null; refresh: () => void
 }) {
   const { digest, provenance } = selected.revision
-  const { data, error, mutate } = useSWR(['publication-research-series', range.start, range.end, digest], async () => {
-    let stale = false
-    const months = await getResearchSeries(range, (headers) => {
-      stale = headers.get('X-Inflation-History-Status') === 'stale'
-    })
-    return { months, stale }
-  })
+  const { data, error, mutate } = useSWR(['publication-research-series', range.start, range.end, digest],
+    () => getResearchSeries(range))
   if (error) return <ErrorState error={error} onRetry={() => void mutate()} />
   if (!data) return <LoadingState />
-  const month = data.months.find((entry) => entry.period === selected.period)
+  const month = data.data.find((entry) => entry.period === selected.period)
   if (!month || month.primary.revision_digest !== digest || month.alternative.revision_digest !== digest) return <ErrorState
     error={new Error('Araştırma serisi seçili yayın revizyonuyla eşleşmiyor.')}
     onRetry={() => { refresh(); void mutate() }} />
-  const points = data.months.map((entry) => entry.primary)
+  const points = data.data.map((entry) => entry.primary)
   const primary = month.primary
   const indexBase = points.find((row) => row.level !== null)?.base_period
   return <>
@@ -129,7 +124,7 @@ function ResearchWindow({ range, selected, lastIngestion, refresh }: {
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Aylık değişim ve Jevons araştırma endeksi</caption>
           <thead><tr><th scope="col">Dönem</th><th scope="col">Jevons (%)</th><th scope="col">Endeks</th><th scope="col">RMS (%)</th></tr></thead>
-          <tbody>{data.months.map((row) => <tr key={row.period} className="border-t border-border">
+          <tbody>{data.data.map((row) => <tr key={row.period} className="border-t border-border">
             <th scope="row" className="py-2 pr-2 font-medium">{formatPeriod(row.period)}</th>
             <td className="num pr-2">{formatSignedPercent(row.primary.monthly_pct)}</td>
             <td className="num pr-2">{formatNumber(row.primary.level, 2)}</td>

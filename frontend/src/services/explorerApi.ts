@@ -1,4 +1,4 @@
-import { apiGet } from './apiClient'
+import { apiGetPublication as read } from './apiClient'
 import type { ProvisionalIngestionRecovery } from './preliminaryInflation'
 
 export type CoicopLevel = 2 | 3 | 4 | 5 | 7
@@ -59,14 +59,6 @@ interface RevisionMetadata {
 
 export const SEARCH_LIMIT = 30
 const RANKING_LIMIT = 5
-
-async function read<T>(suffix: string, query: Record<string, string | number>) {
-  let stale = false
-  const data = await apiGet<T>(suffix, query, (headers) => {
-    stale = headers.get('X-Inflation-History-Status') === 'stale'
-  })
-  return { data, stale }
-}
 
 const coicop = '/preview/coicop'
 

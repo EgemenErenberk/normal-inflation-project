@@ -21,11 +21,7 @@ const availabilityOptions: { value: AvailabilityFilter; label: string }[] = [
   { value: 'unavailable', label: 'Aylık değişim yok' },
 ]
 
-export function ExplorerStale({ stale }: { stale: boolean }) {
-  return stale && <p role="status" className="ui-status bg-warn-soft text-warn">
-    Güncel geçmiş okunamadı. Son erişilebilir yayın gösteriliyor.
-  </p>
-}
+export { PublicationStale as ExplorerStale } from '@/components/ui/States'
 
 export function ExplorerResults({ rows, period, query, scope, stale }: {
   rows: ExplorerNode[]
