@@ -25,7 +25,8 @@ function buildUrl(path: string, query?: Record<string, QueryValue>) {
   return url.toString()
 }
 
-export async function apiGet<T>(path: string, query?: Record<string, QueryValue>): Promise<T> {
+export async function apiGet<T>(path: string, query?: Record<string, QueryValue>,
+                                onHeaders?: (headers: Headers) => void): Promise<T> {
   let response: Response
   try {
     response = await fetch(buildUrl(path, query), {
@@ -45,5 +46,6 @@ export async function apiGet<T>(path: string, query?: Record<string, QueryValue>
     }
     throw new ApiError(detail || 'İstek başarısız oldu', response.status)
   }
+  onHeaders?.(response.headers)
   return (await response.json()) as T
 }

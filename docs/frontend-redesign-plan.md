@@ -22,12 +22,12 @@ Phase 1 establishes the shared visual system and application shell on top of the
 | --- | --- | --- |
 | `/` | Ana Sayfa, keeping the existing URL and using Jevons as the single public headline | 2 |
 | `/kategoriler`, `/kategoriler/:code` | Kategoriler, keeping division detail and linking deeper codes into the Explorer | 4 |
-| No dedicated route | `/kesfet` and `/kesfet/:code` for the full hierarchy | 3 |
+| `/kesfet`, `/kesfet/:code` | Enflasyonu Keşfet, with publication month and search in the URL | 3 |
 | Research features on `/` | `/arastirma` now hosts the existing research dashboard in research mode. The page redesign and expanded revision views remain Phase 4 work. | 2, 4 |
 | `/hakkinda` | Metodoloji ve Hakkımızda on the same URL | 4 |
 | `/fiyatlar`, `/kaynaklar` | Existing product lookup and source monitor with the same URLs and query parameters | Preserved |
 
-The header exposes existing routes only. The planned routes enter navigation after their content and direct-loading behavior work. The existing preview category endpoint accepts divisions. Deeper subgroup links on the legacy category page inherit that limitation until the Explorer route can receive them.
+The header exposes implemented routes only. In research mode the legacy category page sends subgroup links to the Explorer with the selected month, while the division-only category API keeps its existing contract.
 
 ## Phase 2 homepage
 
@@ -35,7 +35,13 @@ The research-mode homepage shows the latest published Jevons rate, the compariso
 
 The headline and chart use `/preview/history/research-series`, with the date context reading `/preview/history/meta` and `/preview/meta`. The six featured divisions come from a single `/preview/coicop` request for the headline month. Movers use the same month's `/preview/coicop/contributions?level=7&limit=3`. The homepage matches both period and revision digest before showing corresponding COICOP rows. The service ranks contributions in percentage points. A global ranking by rate still requires an API contract or a separately scoped export.
 
-`/arastirma` retains the detailed coverage, experimental RMS comparison, period changes, calculation and ingestion timestamps, and comparison-month selector. The homepage discovery link leads to existing price observations at `/fiyatlar`. Item inflation discovery and deeper hierarchy navigation remain Phase 3 work. The earlier dashboard remains available for non-research configurations.
+`/arastirma` retains the detailed coverage, experimental RMS comparison, period changes, calculation and ingestion timestamps, and comparison-month selector. The homepage discovery link now opens `/kesfet`; individual price observations remain available at `/fiyatlar`. The earlier dashboard remains available for non-research configurations.
+
+## Phase 3 Explorer
+
+`/kesfet?ay=YYYY-MM&q=...` opens divisions or a debounced search and `/kesfet/:code?ay=YYYY-MM` opens a shareable node. The root response, immediate children and search results use the same scoped sorting and CSV controls. History requests load on the detail route with 6, 12, 24 or 36 months. The history chart preserves missing rates and the accessible history list also shows contribution in percentage points.
+
+SWR keys include publication month, observed revision digest and the relevant query, code, level or history bounds. Explorer reads the existing history revisions endpoint to identify the selected digest and verifies that the displayed node, child, search and ranking rows match. History arrives as one response and must match the selected month digest. Last-good reads carry a stale notice. Rankings are fetched at one chosen level, five results per direction. Search requests 30 results within the API cap of 100. CSV exports include only the visible rows, mark their scope, keep numeric precision, escape formula-like text, and use UTF-8 BOM, semicolon delimiters and decimal commas. Import the COICOP code column as text in Excel to retain leading zeros.
 
 ## Design and reuse
 

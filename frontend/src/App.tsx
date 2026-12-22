@@ -12,6 +12,7 @@ const PricesPage = lazy(() => import('@/pages/PricesPage').then((module) => ({ d
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then((module) => ({ default: module.SourcesPage })))
 const AboutPage = lazy(() => import('@/pages/AboutPage').then((module) => ({ default: module.AboutPage })))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((module) => ({ default: module.DashboardPage })))
+const ExplorerPage = lazy(() => import('@/pages/ExplorerPage').then((module) => ({ default: module.ExplorerPage })))
 const PreliminaryDashboard = lazy(() => import('@/components/dashboard/PreliminaryDashboard')
   .then((module) => ({ default: module.PreliminaryDashboard })))
 
@@ -23,6 +24,7 @@ export default function App() {
           <Routes>
             <Route element={<AppLayout />}>
               <Route index element={env.preliminaryDashboard ? <PublicHomepage /> : <DashboardPage />} />
+              {env.preliminaryDashboard && <Route path="kesfet/:code?" element={<ExplorerPage />} />}
               {env.preliminaryDashboard && <Route path="arastirma" element={<PreliminaryDashboard />} />}
               <Route path="kategoriler" element={<CategoriesPage />} />
               <Route path="kategoriler/:code" element={<CategoriesPage />} />

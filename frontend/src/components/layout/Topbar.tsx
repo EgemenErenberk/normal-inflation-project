@@ -39,11 +39,11 @@ export function Topbar() {
       }}>
         <div className="site-container flex min-h-16 items-center justify-between gap-4">
           <Logo />
-          <div className="hidden lg:block"><SiteNavigation /></div>
+          <div className="hidden xl:block"><SiteNavigation /></div>
           <button
             ref={menuToggle}
             type="button"
-            className="ui-button gap-2 lg:hidden"
+            className="ui-button gap-2 xl:hidden"
             aria-expanded={menuOpen}
             aria-controls="mobile-navigation"
             onClick={() => setMenuLocation(menuOpen ? null : location.key)}
@@ -52,12 +52,13 @@ export function Topbar() {
             Menü
           </button>
         </div>
-        <div id="mobile-navigation" hidden={!menuOpen} className="border-t border-border lg:hidden">
+        <div id="mobile-navigation" hidden={!menuOpen} className="border-t border-border xl:hidden">
           <div className="site-container py-3"><SiteNavigation mobile onNavigate={closeMenu} /></div>
         </div>
       </header>
 
-      {page && page.to !== '/hakkinda' && !(previewPage && page.to === '/') && <section aria-label="Sayfa ve dönem seçenekleri" className="border-b border-border bg-surface-muted">
+      {page && page.to !== '/hakkinda' && page.to !== '/kesfet' && !(previewPage && page.to === '/') &&
+        <section aria-label="Sayfa ve dönem seçenekleri" className="border-b border-border bg-surface-muted">
         <div className="site-container flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-navy">

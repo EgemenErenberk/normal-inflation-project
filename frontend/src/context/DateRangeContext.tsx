@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom'
 import { api } from '@/services'
 import { addMonths } from '@/lib/utils'
 import type { DateRange, DateRangePreset, PlatformMeta } from '@/types'
-import { isPreliminaryPage } from '@/config/env'
+import { isExplorerPage, isPreliminaryPage } from '@/config/env'
 import { getPreliminaryMeta, getPreviewHistoryMeta } from '@/services/preliminaryInflation'
 import { previewChartStart } from '@/services/previewPeriods'
 
@@ -51,10 +51,11 @@ function resolveRange(preset: DateRangePreset, meta: PlatformMeta): DateRange {
 export function DateRangeProvider({ children }: { children: ReactNode }) {
   const [marketPreset, setMarketPreset] = useState<DateRangePreset>('1Y')
   const [previewPreset, setPreviewPreset] = useState<DateRangePreset>('3M')
-  const { data: meta, error: metaError, mutate } = useSWR('meta', () => api.getMeta(), {
+  const { pathname } = useLocation()
+  const { data: meta, error: metaError, mutate } = useSWR(isExplorerPage(pathname) ? null : 'meta', () => api.getMeta(), {
     shouldRetryOnError: false,
   })
-  const previewPage = isPreliminaryPage(useLocation().pathname)
+  const previewPage = isPreliminaryPage(pathname)
   const preview = useSWR(previewPage ? 'preview-meta' : null, getPreliminaryMeta)
   const history = useSWR(previewPage ? 'preview-history-meta' : null, getPreviewHistoryMeta)
   const previewInfo = preview.data

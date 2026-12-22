@@ -14,6 +14,7 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { PageIntro } from '@/components/layout/PageIntro'
+import { explorerUrl } from '@/services/explorerPresentation'
 import { PeriodInflation } from '@/components/dashboard/PeriodInflation'
 
 const STATUS: Record<CategoryPeriod['calculation_status'], string> = {
@@ -199,7 +200,7 @@ function CategoryDetails({ code, range, month }: { code: string; range: DateRang
         <h3 className="font-semibold text-navy">Alt gruplar</h3>
         <ul className="mt-2 divide-y divide-border text-sm">
           {row.subcategories.map((sub) => <li key={sub.code} className="py-2">
-            <Link className="text-accent" to={`/kategoriler/${sub.code}`}>{sub.code} · {sub.name ?? 'Alt grup'}</Link>
+            <Link className="text-accent" to={explorerUrl(sub.code, row.current_period)}>{sub.code} · {sub.name ?? 'Alt grup'}</Link>
             {' · '}{percent(sub.monthly)}{' · Sepet ağırlığı '}{formatPercent(sub.weight)}
           </li>)}
         </ul>

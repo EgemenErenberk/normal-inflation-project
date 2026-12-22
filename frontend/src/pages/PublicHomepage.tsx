@@ -7,6 +7,7 @@ import { DATE_RANGE_PRESETS, useDateRange } from '@/context/DateRangeContext'
 import { formatDate, formatNumber, formatPercent, formatPeriod, formatPoints, formatSignedPercent } from '@/lib/format'
 import { addMonths } from '@/lib/utils'
 import { getHomepageCategories, getHomepageContributions, type HomepageCoicopRow } from '@/services/homepageApi'
+import { explorerUrl } from '@/services/explorerPresentation'
 import { latestJevons, matchesHomepageRevision, publicationLabel } from '@/services/homepagePresentation'
 import { getPreviewHistoryMeta, getResearchSeries, type ResearchIndicator } from '@/services/preliminaryInflation'
 import type { DateRange } from '@/types'
@@ -203,17 +204,19 @@ function HomepagePublication({ range, first }: { range: DateRange; first?: strin
     {latest && <Everyday point={latest} />}
     <div className={latest ? 'grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}>
       {latest && <Movers point={latest} />}
-      <Discovery />
+      <Discovery period={latest?.period} />
     </div>
   </div>
 }
 
-function Discovery() {
+function Discovery({ period }: { period?: string }) {
   return <section className="rounded-xl border border-border bg-accent-soft p-5 sm:p-7">
     <Search size={21} className="text-accent" aria-hidden="true" />
-    <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">Bir ürünün fiyatı nasıl değişti?</h2>
-    <p className="mt-2 text-sm leading-relaxed text-muted">Ürün ve mağaza bazında kaydedilen fiyatları ve fiyat geçmişini inceleyin.</p>
-    <Link to="/fiyatlar" className="ui-button mt-4 inline-flex gap-2">Fiyat gözlemlerini incele <ArrowRight size={16} aria-hidden="true" /></Link>
-    <Link to="/arastirma" className="footer-link mt-3 flex min-h-8 w-fit items-center text-sm font-medium">Araştırma ve analiz</Link>
+    <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">Merak ettiğiniz kalemin enflasyonu ne kadar?</h2>
+    <p className="mt-2 text-sm leading-relaxed text-muted">Süt, ekmek veya benzin gibi tüketim kalemlerini arayın.</p>
+    <Link to={explorerUrl(undefined, period)} className="ui-button mt-4 inline-flex gap-2">
+      Enflasyonu keşfet <ArrowRight size={16} aria-hidden="true" />
+    </Link>
+    <Link to="/fiyatlar" className="footer-link mt-3 flex min-h-8 w-fit items-center text-sm font-medium">Mağaza fiyat gözlemleri</Link>
   </section>
 }

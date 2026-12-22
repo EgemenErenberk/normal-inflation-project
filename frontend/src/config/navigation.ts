@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Database, Info, LayoutDashboard, PieChart, Tags, type LucideIcon } from 'lucide-react'
+import { ChartNoAxesCombined, Database, Info, LayoutDashboard, PieChart, Search, Tags, type LucideIcon } from 'lucide-react'
 import { env } from './env'
 
 export interface NavItem {
@@ -12,6 +12,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Ana Sayfa', description: 'Temel göstergeler ve enflasyon eğilimi', icon: LayoutDashboard },
   { to: '/kategoriler', label: 'Kategori Analizi', description: 'COICOP ana harcama grupları', icon: PieChart },
   ...(env.preliminaryDashboard ? [{
+    to: '/kesfet', label: 'Enflasyonu Keşfet', description: 'Tüketim kalemleri, alt kategoriler ve katkıları',
+    icon: Search,
+  }, {
     to: '/arastirma', label: 'Araştırma ve Analiz', description: 'Araştırma endeksi ve yöntem karşılaştırması',
     icon: ChartNoAxesCombined,
   }] : []),
