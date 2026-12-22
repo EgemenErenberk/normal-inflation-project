@@ -6,7 +6,8 @@ import {
 import useSWR from 'swr'
 import type { DataSource, SourceStatus } from '@/types'
 import type { SortState } from '@/hooks/useSortable'
-import { formatNumber, formatPercent } from '@/lib/format'
+import { formatNumber, formatPercent, formatPeriod } from '@/lib/format'
+import { useDateRange } from '@/context/DateRangeContext'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States'
@@ -94,7 +95,44 @@ function SourceTable({ sources, name, pageSize }: { sources: DataSource[]; name:
   }
   if (!sources.length) return <EmptyState title="Bu grupta eşleşen kaynak yok" />
   return <>
-    <div className="max-h-[29rem] overflow-auto motion-safe:animate-[source-panel-enter_160ms_ease-out]" tabIndex={0} role="region" aria-label={`${name} kaynak tablosu`}>
+    <div className="md:hidden">
+      <div className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-3">
+        <label className="flex flex-col gap-1 text-xs text-muted">Kaynakları sırala
+          <select value={sort.key} onChange={(event) => toggle(event.target.value as SourceSortKey)} className="ui-field">
+            <option value="name">Kaynak adı</option>
+            <option value="lastSuccess">Son başarılı aktarım</option>
+            <option value="recordCount">Fiyat gözlemi</option>
+            <option value="coverage">Aktarım başarı oranı</option>
+            <option value="status">Durum</option>
+          </select>
+        </label>
+        <button type="button" onClick={() => toggle(sort.key)} className="ui-button" aria-label="Sıralama yönünü değiştir">
+          {sort.direction === 'asc' ? 'Artan' : 'Azalan'}
+        </button>
+      </div>
+      <ul className="divide-y divide-border">
+        {rows.map((source) => <li key={source.id} className="min-w-0 space-y-2 px-4 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="min-w-0 break-words text-sm font-semibold text-navy">{sourceName(source)}
+              {(names.get(sourceName(source)) ?? 0) > 1 && <span className="block break-all text-xs font-normal text-muted">{source.id}</span>}
+            </p>
+            <StatusBadge status={source.status} />
+          </div>
+          <p className="break-words text-xs text-muted">{source.retailers.join(', ') || 'Mağaza veya kurum bilgisi yok'}</p>
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            {[
+              ['Yöntem', source.type ?? '—'], ['Sıklık', source.frequency ?? '—'],
+              ['Son başarılı aktarım', timestamp(source.lastSuccess)], ['Fiyat gözlemi', formatNumber(source.recordCount)],
+              ['Aktarım başarı oranı', formatPercent(source.coverage, 1)],
+            ].map(([label, value]) => <div key={label}>
+              <dt className="text-muted">{label}</dt><dd className="num mt-0.5 break-words text-navy">{value}</dd>
+            </div>)}
+          </dl>
+        </li>)}
+      </ul>
+    </div>
+    <div className="hidden max-h-[29rem] overflow-auto motion-safe:animate-[source-panel-enter_160ms_ease-out] md:block"
+      tabIndex={0} role="region" aria-label={`${name} kaynak tablosu`}>
       <table className="w-full min-w-[1050px] text-sm">
         <caption className="sr-only">{name} veri kaynakları</caption>
         <thead className={cn(tableHeadClass, 'sticky top-0 z-10')}>
@@ -142,8 +180,8 @@ function SourcePanel({ category, summary, rows, open, toggle, filtered, search, 
 }) {
   const Icon = ICONS[Number(category.code) - 1] ?? Database
   const contentId = `source-group-${category.code || 'other'}`
-  return <Card className="min-w-0 overflow-hidden">
-    <h3>
+  return <section className="min-w-0 overflow-hidden">
+    <h2>
       <button type="button" id={`${contentId}-header`} aria-expanded={open} aria-controls={contentId} onClick={toggle}
         className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 p-4 text-left hover:bg-surface-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
         <span className="grid size-9 place-items-center rounded-lg bg-surface-muted text-navy"><Icon className="size-[18px]" aria-hidden="true" /></span>
@@ -163,16 +201,17 @@ function SourcePanel({ category, summary, rows, open, toggle, filtered, search, 
         </span>
         <ChevronDown className={cn('mt-1 size-4 text-muted motion-safe:transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </button>
-    </h3>
+    </h2>
     <div id={contentId} aria-labelledby={`${contentId}-header`} hidden={!open} className="min-w-0 border-t border-border">
       {open && <SourceTable key={filterKey} sources={rows} name={category.name} pageSize={search ? 8 : 24} />}
     </div>
-  </Card>
+  </section>
 }
 
 const LOAD_KEY = 'real-source-monitoring'
 
 export function SourcesPage() {
+  const { meta } = useDateRange()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<SourceFilter>('all')
   const [opened, setOpened] = useState<string | null>(null)
@@ -196,7 +235,20 @@ export function SourcesPage() {
   const matchCount = panels.reduce((count, panel) => count + panel.matches.length, 0)
 
   return <div className="flex min-w-0 flex-col gap-5">
-    <PageIntro title="Veri Kaynakları" description="COICOP gruplarına göre fiyat kaynaklarını, aktarım kayıtlarını ve kaynak durumlarını inceleyin." />
+    <header className="space-y-4 rounded-2xl border border-border bg-surface-muted p-5 sm:p-8">
+      <PageIntro heading="h1" title="Veri kaynakları"
+        description="Fiyatların toplandığı kaynakları, ilgili mağaza ve platformları ve yayımlanan aktarım durumunu inceleyin." />
+      <dl className="grid gap-3 border-t border-border pt-3 text-sm sm:grid-cols-2">
+        <div><dt className="text-xs text-muted">Platformda bildirilen dönemler</dt>
+          <dd className="num mt-1 font-medium">{meta?.firstPeriod && meta?.dataThrough
+            ? `${formatPeriod(meta.firstPeriod, 'long')} – ${formatPeriod(meta.dataThrough, 'long')}` : '—'}</dd></div>
+        <div><dt className="text-xs text-muted">Platformdaki son başarılı veri alımı</dt>
+          <dd className="num mt-1 font-medium">{timestamp(meta?.lastSuccessfulIngestion ?? null)}</dd></div>
+      </dl>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted">
+        Başarılı aktarım bir kaynakta tüm fiyatların bulunduğunu göstermez. Kaynak başına ilk ve son fiyat gözlem tarihi bu listede yayımlanmıyor.
+      </p>
+    </header>
     {error ? <Card><ErrorState error={error} onRetry={() => mutate()} /></Card> : !summary ? (
       <div role="status" aria-label="Kaynaklar yükleniyor" className="flex flex-col gap-3">
         <Skeleton className="h-24" />
@@ -210,24 +262,25 @@ export function SourcesPage() {
           <span className="flex min-w-0 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-accent">
             <Search className="size-4 shrink-0" aria-hidden="true" />
             <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setClosedMatches([]) }}
-              placeholder="Kaynak, mağaza, kurum veya COICOP" className="h-9 min-w-0 flex-1 outline-none" />
+              placeholder="Kaynak, mağaza, kurum veya COICOP" className="h-10 min-w-0 flex-1" />
           </span>
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
           Kaynak durumu
           <select value={status} onChange={(event) => { setStatus(event.target.value as SourceFilter); setClosedMatches([]) }}
-            className="h-9 rounded-lg border border-border bg-surface px-3 text-sm text-navy">
+            className="ui-field">
             <option value="all">Tüm kaynaklar</option><option value="active">Aktif</option>
             <option value="delayed">Gecikmeli</option><option value="inactive">Pasif veya başarısız</option>
             <option value="unknown">Bilinmiyor</option>
           </select>
         </label>
-        {filtered && <button type="button" className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-navy"
+        {filtered && <button type="button" className="ui-button"
           onClick={() => { setQuery(''); setStatus('all'); setClosedMatches([]) }}>Filtreleri temizle</button>}
       </Card>
       {filtered && <p aria-live="polite" className="text-sm text-muted">{formatNumber(matchCount)} eşleşen kaynak</p>}
       {filtered && matchCount === 0 && <Card><EmptyState title="Eşleşen kaynak bulunamadı" description="Arama terimini veya kaynak durumunu değiştirin." /></Card>}
-      {(search ? panels.filter((panel) => panel.matches.length > 0) : panels).map((panel) => {
+      {panels.length > 0 && <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+        {(search ? panels.filter((panel) => panel.matches.length > 0) : panels).map((panel) => {
         const open = search ? !closedMatches.includes(panel.code) : opened === panel.code
         function toggle() {
           if (search) setClosedMatches((previous) => open ? [...previous, panel.code] : previous.filter((code) => code !== panel.code))
@@ -235,7 +288,8 @@ export function SourcesPage() {
         }
         return <SourcePanel key={panel.code} category={panel} summary={panel.summary} rows={panel.matches}
           open={open} toggle={toggle} filtered={filtered} search={search} filterKey={`${query}:${status}`} />
-      })}
+        })}
+      </div>}
       <p className="text-xs leading-relaxed text-muted">Aktarım başarı oranı, kabul edilen satırların kabul ve ret toplamındaki payıdır. Çizgi, kaynak için doğrulanabilir ölçüm bulunmadığını gösterir.</p>
     </>}
   </div>

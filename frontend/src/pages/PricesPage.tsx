@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
+import { env } from '@/config/env'
 import type { CoicopCode, ProductPrice } from '@/types'
 import { usePrices, useProductHistory, useRetailers } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
@@ -29,6 +30,11 @@ const ACCESSORS: Record<SortKey, (p: ProductPrice) => string | number | null> = 
 }
 
 const PAGE_SIZE = 25
+const PRICE_SORT: { value: SortKey; label: string }[] = [
+  { value: 'productId', label: 'Ürün kimliği' }, { value: 'coicopCode', label: 'COICOP' },
+  { value: 'retailerName', label: 'Mağaza' }, { value: 'date', label: 'Tarih' },
+  { value: 'price', label: 'Gözlenen fiyat' }, { value: 'change', label: 'İlk gözleme göre değişim' },
+]
 
 function ProductHistoryPanel({ productId, onClose }: { productId: string; onClose: () => void }) {
   const { data, error, isLoading, mutate } = useProductHistory(productId)
@@ -46,7 +52,7 @@ function ProductHistoryPanel({ productId, onClose }: { productId: string; onClos
         description={
           data
             ? [data.displayName, data.coicopCode, data.retailerName, data.unit].filter(Boolean).join(' · ')
-            : 'Yükleniyor…'
+            : error ? 'Ürün gözlemleri alınamadı.' : 'Yükleniyor…'
         }
         actions={
           <button
@@ -69,7 +75,7 @@ function ProductHistoryPanel({ productId, onClose }: { productId: string; onClos
         ) : (
           <>
             <PriceHistoryChart data={data.observations} unit={data.unit} />
-            {first && last && (
+            {first != null && first > 0 && last != null && (
               <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3 text-xs">
                 <div>
                   <dt className="text-subtle">İlk gözlem</dt>
@@ -99,6 +105,8 @@ export function PricesPage() {
   const [searchInput, setSearchInput] = useState(params.get('q') ?? '')
   const [page, setPage] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const historyPanel = useRef<HTMLElement>(null)
+  const historyTrigger = useRef<HTMLButtonElement | null>(null)
 
   const filters = {
     retailerId: params.get('magaza') ?? undefined,
@@ -106,12 +114,15 @@ export function PricesPage() {
     search: params.get('q') ?? undefined,
   }
 
-  const { range } = useDateRange()
+  const { range, metaError, retryMeta } = useDateRange()
   const categories = useCategoryReference(!isUsingMockData)
   const categoryOptions = isUsingMockData ? demoCategories : (categories.data ?? [])
-  const { data: retailers } = useRetailers()
+  const { data: retailers, error: retailerError, mutate: retryRetailers } = useRetailers()
   const { data, error, isLoading, isValidating, mutate } = usePrices({ ...filters, ...(!isUsingMockData && { limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE }) })
   const { sorted, sort, toggle } = useSortable<ProductPrice, SortKey>(isUsingMockData ? data : data?.slice(0, PAGE_SIZE), ACCESSORS, { key: 'change', direction: 'desc' })
+  useEffect(() => {
+    if (selectedId) historyPanel.current?.focus()
+  }, [selectedId])
 
   useEffect(() => {
     setSearchInput(params.get('q') ?? '')
@@ -142,13 +153,23 @@ export function PricesPage() {
   const hasNext = isUsingMockData ? page < pageCount - 1 : (data?.length ?? 0) > PAGE_SIZE && (page + 1) * PAGE_SIZE <= 10000
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageIntro
-        title="Fiyat Analizi"
-        description="Fiyat değişimi, seçili dönemdeki ilk ve son gözlem arasındaki farktır. Sıralama mevcut sayfaya uygulanır."
-      />
+    <div className="flex min-w-0 flex-col gap-5">
+      <header className="rounded-xl border border-border bg-surface-muted p-5 sm:p-7">
+        <PageIntro title="Mağaza fiyat gözlemleri"
+          description="Belirli mağaza ve ürünlerin kaydedilmiş fiyatlarını karşılaştırın. Değişim, seçilen aralıktaki ilk ve son gözlem arasındadır. Sıralama yalnızca görünen sayfaya uygulanır." />
+        {env.preliminaryDashboard && <Link to="/kesfet" className="footer-link mt-3 inline-block text-sm">
+          Tüketim kalemi enflasyonunu keşfet
+        </Link>}
+      </header>
       <DemoNotice />
-      {categories.error && <ErrorState error={categories.error} onRetry={() => categories.mutate()} />}
+      {categories.error && <p role="status" className="ui-status bg-warn-soft text-warn">
+        Kategori seçenekleri alınamadı. <button type="button" className="underline underline-offset-2"
+          onClick={() => void categories.mutate()}>Yenile</button>
+      </p>}
+      {retailerError && <p role="status" className="ui-status bg-warn-soft text-warn">
+        Mağaza seçenekleri alınamadı. <button type="button" className="underline underline-offset-2"
+          onClick={() => void retryRetailers()}>Yenile</button>
+      </p>}
 
       <Card>
         <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto] lg:items-end sm:p-5">
@@ -164,12 +185,13 @@ export function PricesPage() {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Ürün ID, COICOP kodu veya etiket"
-                className="h-9 w-full rounded-lg border border-border bg-surface pl-8 pr-3 text-sm placeholder:text-subtle hover:border-border-strong"
+                className="ui-field w-full pl-9"
               />
             </div>
           </div>
           <Select
             label="Mağaza"
+            disabled={!retailers?.length}
             value={filters.retailerId ?? ''}
             onChange={(e) => updateParam('magaza', e.target.value)}
             placeholder="Tüm mağazalar"
@@ -177,6 +199,7 @@ export function PricesPage() {
           />
           <Select
             label="Kategori"
+            disabled={!categoryOptions.length}
             value={filters.categoryCode ?? ''}
             onChange={(e) => updateParam('kategori', e.target.value)}
             placeholder="Tüm kategoriler"
@@ -189,7 +212,7 @@ export function PricesPage() {
               setSearchInput('')
               setParams({}, { replace: true })
             }}
-            className="h-9 rounded-lg border border-border px-3 text-sm font-medium text-navy hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
+            className="ui-button"
           >
             Temizle
           </button>
@@ -202,17 +225,49 @@ export function PricesPage() {
                 <span className="num font-medium text-ink">{formatNumber(isUsingMockData ? sorted.length : visible.length)}</span> {isUsingMockData ? 'ürün gözlemi' : 'ürün bu sayfada'}
               </>
             ) : (
-              error ? 'Fiyatlar yüklenemedi' : 'Yükleniyor…'
+              error || metaError ? 'Fiyat gözlemleri alınamadı' : 'Yükleniyor…'
             )}
             {isValidating && data && <span className="ml-2 text-subtle">güncelleniyor…</span>}
           </p>
-          <p className="hidden sm:block">Bir satıra tıklayarak fiyat geçmişini görüntüleyin</p>
+          {data && <p className="hidden sm:block">Fiyat geçmişi için ürün kimliğini açın.</p>}
         </div>
 
-        {error ? (
+        {metaError ? <ErrorState error={metaError} onRetry={retryMeta} /> : error ? (
           <ErrorState error={error} onRetry={() => mutate()} />
-        ) : (
-          <div className="overflow-x-auto border-t border-border">
+        ) : <>
+          <div className="border-t border-border sm:hidden">
+            {isLoading || !range ? <p role="status" className="p-4 text-sm text-muted">Fiyat gözlemleri yükleniyor…</p>
+              : !visible.length ? <EmptyState title="Eşleşen ürün bulunamadı"
+                description="Seçilen filtre ve tarihlerde eşleşen fiyat gözlemi bulunamadı." />
+                : <>
+                  <div className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-3">
+                    <label className="flex flex-col gap-1 text-xs text-muted">Sırala
+                      <select value={sort.key} onChange={(event) => toggle(event.target.value as SortKey)} className="ui-field">
+                        {PRICE_SORT.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" onClick={() => toggle(sort.key)} className="ui-button" aria-label="Sıralama yönünü değiştir">
+                      {sort.direction === 'asc' ? 'Artan' : 'Azalan'}
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-border">
+                    {visible.map((price) => <li key={price.productId} className="min-w-0 space-y-2 px-4 py-3">
+                      <button type="button" aria-pressed={selectedId === price.productId}
+                        className="break-all text-left text-sm font-medium text-accent underline underline-offset-4"
+                        onClick={(event) => { historyTrigger.current = event.currentTarget; setSelectedId(price.productId) }}>
+                        {price.displayName || price.productId}
+                        <span className="sr-only"> · fiyat geçmişi</span>
+                      </button>
+                      <p className="break-words text-xs text-muted">{price.retailerName} · {formatDate(price.date)} · COICOP {price.coicopCode}</p>
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+                        <span className="num font-semibold">{formatCurrency(price.price)} {price.unit && <span className="text-xs font-normal text-muted">/ {price.unit}</span>}</span>
+                        <span className="text-xs text-muted">İlk gözleme göre <ChangeBadge value={price.change} unit="percent" /></span>
+                      </div>
+                    </li>)}
+                  </ul>
+                </>}
+          </div>
+          <div className="hidden overflow-x-auto border-t border-border sm:block" tabIndex={0} role="region" aria-label="Ürün fiyat gözlemleri">
             <table className="w-full min-w-[780px] text-sm">
               <caption className="sr-only">Ürün fiyat gözlemleri</caption>
               <thead className={tableHeadClass}>
@@ -226,7 +281,7 @@ export function PricesPage() {
                 </tr>
               </thead>
               <tbody>
-                {isLoading && !data ? (
+                {(isLoading || !range) && !data ? (
                   Array.from({ length: 8 }, (_, i) => (
                     <tr key={i} className={tableRowClass}>
                       <td colSpan={6} className="px-4 py-3">
@@ -249,7 +304,10 @@ export function PricesPage() {
                     return (
                       <tr
                         key={p.productId}
-                        onClick={() => setSelectedId(p.productId)}
+                        onClick={(event) => {
+                          historyTrigger.current = event.currentTarget.querySelector('button')
+                          setSelectedId(p.productId)
+                        }}
                         className={cn(tableRowClass, 'cursor-pointer hover:bg-surface-muted', active && 'bg-accent-soft/60')}
                       >
                         <td className="px-4 py-2.5">
@@ -257,6 +315,7 @@ export function PricesPage() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation()
+                              historyTrigger.current = e.currentTarget
                               setSelectedId(p.productId)
                             }}
                             aria-pressed={active}
@@ -271,7 +330,7 @@ export function PricesPage() {
                         <td className="num px-4 py-2.5 text-xs text-muted">{formatDate(p.date)}</td>
                         <td className="num px-4 py-2.5 text-right font-medium text-navy">
                           {formatCurrency(p.price)}
-                          <span className="ml-1 text-[11px] font-normal text-subtle">/{p.unit}</span>
+                          {p.unit && <span className="ml-1 text-[11px] font-normal text-subtle">/ {p.unit}</span>}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <ChangeBadge value={p.change} unit="percent" />
@@ -283,7 +342,7 @@ export function PricesPage() {
               </tbody>
             </table>
           </div>
-        )}
+        </>}
 
         {(page > 0 || hasNext) && (
           <nav aria-label="Sayfalama" className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs sm:px-5">
@@ -312,7 +371,12 @@ export function PricesPage() {
         )}
       </Card>
 
-      {selectedId && <ProductHistoryPanel productId={selectedId} onClose={() => setSelectedId(null)} />}
+      {selectedId && <section ref={historyPanel} tabIndex={-1} aria-label="Seçilen ürünün fiyat geçmişi">
+        <ProductHistoryPanel productId={selectedId} onClose={() => {
+          setSelectedId(null)
+          historyTrigger.current?.focus()
+        }} />
+      </section>}
     </div>
   )
 }

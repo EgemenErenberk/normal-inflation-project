@@ -38,11 +38,22 @@ export interface ExplorerNode extends ExplorerMetrics {
 
 export interface ExplorerRevision {
   period: string
-  revision: {
-    digest: string
-    number: number
-    headline_closed: boolean | null
-    provenance: { observation_cutoff: string }
+  revision: RevisionMetadata
+  superseded: RevisionMetadata[]
+}
+
+interface RevisionMetadata {
+  digest: string
+  number: number
+  headline_closed: boolean | null
+  accepted_at: string
+  provenance: {
+    observation_cutoff: string
+    calculated_at: string
+    reference_period: string
+    weight_version: string | null
+    weight_year: number | null
+    archive_guarantee: 'full_reconciliation' | 'metadata_change_aware_preview'
   }
 }
 

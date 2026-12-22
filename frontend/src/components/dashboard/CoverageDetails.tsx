@@ -24,7 +24,7 @@ export function PreliminaryCoverageDetails({ comparison }: { comparison: Prelimi
   return (
     <details className="space-y-2 rounded-lg bg-surface-muted p-3 text-xs text-muted ring-1 ring-inset ring-border">
       <summary className="cursor-pointer font-medium text-navy">Ortak sepet kapsamı ayrıntıları</summary>
-      {comparison.observed_through && <p>Veri kesimi · {formatDate(comparison.observed_through)}</p>}
+      {comparison.observed_through && <p>Son fiyat gözlemi · {formatDate(comparison.observed_through)}</p>}
       {comparison.engine_month_complete === false && <p>Motorun ay sonu tamamlanma bekleme süresi bu hesapta dolmadı.</p>}
       {audit && (
         <p>

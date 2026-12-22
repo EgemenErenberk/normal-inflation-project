@@ -1,88 +1,102 @@
+import { Link } from 'react-router-dom'
 import { env } from '@/config/env'
-import { Card, CardHeader } from '@/components/ui/Card'
-import { PageIntro } from '@/components/layout/PageIntro'
 
-const SECTIONS = [
-  {
-    title: 'Amaç',
-    body: 'Enflasyon Analizi, Türkiye’de tüketici fiyatlarındaki değişimi ürün düzeyinde gözlemleyerek bağımsız, şeffaf ve tekrarlanabilir enflasyon göstergeleri üretmeyi amaçlayan bir araştırma platformudur.',
-  },
-  {
-    title: 'Sınıflama',
-    body: 'Ürünler COICOP 2018 (Bireysel Tüketimin Amaca Göre Sınıflandırması) standardına göre 13 ana harcama grubuna ve alt sınıflara eşlenir. Kategori ağırlıkları hane halkı tüketim harcaması yapısını temsil eder.',
-  },
-  {
-    title: 'Ürün kimliği',
-    body: 'Fiyat gözlemleri kaynak, standartlaştırılmış ürün adı ve fiyat birimiyle ürün serilerine bağlanır. Paket miktarı belirlenebildiğinde fiyatlar ortak birime çevrilir. Ürün serileri ilgili COICOP kalemine eşlenir.',
-  },
-]
-
-const CALCULATION = [
-  {
-    title: 'Birincil yöntem · Jevons',
-    body: 'Ardışık aylarda eşleşen ürünlerin fiyat oranları gözlem ve uç değer kontrollerinden geçirilir. Bir COICOP kaleminde pozitif oranların logaritmalarının ortalaması alınır, ardından üstel dönüşüm uygulanır. Kalem değişimleri TÜİK ağırlıklarıyla birleştirilir. Genel sonuç kategori sonuçlarıyla uzlaştırılır. Ortak kapsam, uygun kalemlerin ağırlık toplamının tam sepet ağırlığına oranıdır.',
-  },
-  {
-    title: 'Deneysel yöntem · RMS',
-    body: 'RMS, aynı eşleşmelerden gelen fiyat oranlarının karelerini ortalar ve karekökünü alır. Büyük fiyat artışlarına daha duyarlıdır. Kategoriler Jevons ile hesaplandığı için RMS genel tahmini onlardan türetilmez. TÜİK sonucuna yakınlık tek başına yöntem kalitesini göstermez.',
-  },
-  {
-    title: 'Araştırma endeksleri',
-    body: 'Her yöntem kendi onaylı aylık oranlarını Ekim 2026 = 100 bazına zincirler. Sepet kapsamı açıklanır. Ay içi endeks seviyeleri geçicidir ve sonraki aya dayanak oluşturmaz. Bu göstergeler bağımsız araştırma tahminleridir.',
-  },
-  {
-    title: 'Tam sepet endeksi',
-    body: 'Kalem düzeyindeki ürün fiyat oranları geometrik ortalamayla (Jevons) birleştirilir. Kalem endeksleri sepet ağırlıklarıyla toplanır. Genel endeks, sepetin tamamı için baz dönemine bağlı sonuç oluştuğunda gösterilir. Yıllık değişim için 12 ay önceki karşılaştırılabilir endeks gerekir.',
-  },
+const sections = [
+  { id: 'olcum', title: 'Neyi ölçüyoruz?' },
+  { id: 'hesaplama', title: 'Aylık değişim nasıl hesaplanır?' },
+  { id: 'sepet', title: 'Sepet, kapsam ve katkı' },
+  { id: 'endeks', title: 'Araştırma endeksi' },
+  { id: 'sinirlar', title: 'Kaynaklar ve sınırlamalar' },
 ]
 
 export function AboutPage() {
-  return (
-    <div className="flex flex-col gap-6">
-      <PageIntro
-        heading="h1"
-        title="Hakkında"
-        description="Platformun amacı, kullanılan sınıflama ve hesaplama yöntemi hakkında özet bilgi."
-      />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="flex flex-col gap-4 lg:col-span-2">
-          {SECTIONS.map((s) => (
-            <Card key={s.title} className="p-5">
-              <h2 className="text-sm font-semibold text-navy">{s.title}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted text-pretty">{s.body}</p>
-            </Card>
-          ))}
-          <Card className="p-5">
-            <h2 className="text-sm font-semibold text-navy">Hesaplama</h2>
-            {CALCULATION.map((method) => (
-              <div key={method.title} className="mt-3">
-                <h4 className="text-sm font-medium text-navy">{method.title}</h4>
-                <p className="mt-1 text-sm leading-relaxed text-muted text-pretty">{method.body}</p>
-              </div>
-            ))}
-          </Card>
-        </div>
-        <Card className="h-fit">
-          <CardHeader title="Teknik Durum" />
-          <dl className="divide-y divide-border text-sm">
-            {[
-              { k: 'Veri modu', v: env.useMockData ? 'Demo (mock) veri' : 'Canlı API' },
-              { k: 'API adresi', v: env.apiBaseUrl },
-              { k: 'Sınıflama', v: 'COICOP 2018' },
-              { k: 'Para birimi', v: 'Türk lirası (TRY)' },
-            ].map((row) => (
-              <div key={row.k} className="flex items-center justify-between gap-3 px-5 py-3">
-                <dt className="text-muted">{row.k}</dt>
-                <dd className="num truncate text-right text-xs font-medium text-navy">{row.v}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="border-t border-border px-5 py-3 text-xs leading-relaxed text-subtle">
-            Gerçek verilere geçmek için <code className="num text-ink">VITE_USE_MOCK_DATA=false</code> ve{' '}
-            <code className="num text-ink">VITE_API_BASE_URL</code> değişkenlerini tanımlayın.
+  return <article className="space-y-7">
+    <header className="rounded-2xl border border-border bg-surface-muted px-5 py-7 sm:px-8 sm:py-9">
+      <h1 className="text-3xl leading-tight font-semibold tracking-tight text-navy sm:text-4xl">Metodoloji ve hakkımızda</h1>
+      <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+        Enflasyon Analizi, Türkiye’de tüketici fiyatlarındaki değişimi ürün düzeyinde izleyen bağımsız bir araştırma platformudur.
+        Yayımlanan göstergeler araştırma amaçlıdır.
+      </p>
+    </header>
+    <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+      <nav aria-label="Metodoloji bölümleri" className="rounded-xl border border-border bg-surface p-4">
+        <p className="mb-2 text-sm font-semibold">Bu sayfada</p>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 lg:block">
+          {sections.map((section) => <li key={section.id}>
+            <a href={`#${section.id}`} className="footer-link inline-block py-1.5 text-sm">{section.title}</a>
+          </li>)}
+        </ul>
+      </nav>
+      <div className="min-w-0 max-w-3xl divide-y divide-border rounded-xl border border-border bg-surface">
+        <section id="olcum" className="space-y-3 p-5 sm:p-7">
+          <h2 className="text-xl font-semibold tracking-tight">{sections[0].title}</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Ölçüm, aynı ürünün karşılaştırılabilir fiyat gözlemlerine dayanır. Kaynak, standartlaştırılmış ürün adı ve fiyat birimi
+            gözlemleri bir ürün serisine bağlar. Paket miktarı belirlenebildiğinde hesaplama ortak birimden yararlanır.
+            Ürünler, COICOP 2018 sınıflamasının 13 ana harcama grubuna ve alt kalemlerine eşlenir.
           </p>
-        </Card>
+          <p className="text-sm leading-relaxed text-muted">
+            <Link className="footer-link" to="/fiyatlar">Fiyat analizi</Link> belirli mağaza ve ürün gözlemlerini gösterir.
+            Kalem enflasyonu ise eşleştirilen birden fazla gözlemin birleşik değişimidir.
+          </p>
+        </section>
+        <section id="hesaplama" className="space-y-3 p-5 sm:p-7">
+          <h2 className="text-xl font-semibold tracking-tight">{sections[1].title}</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Ardışık iki ayda eşleşen ürünlerin fiyat oranları gözlem ve uç değer kontrollerinden geçer.
+            Jevons yöntemi bir kalemin geçerli fiyat oranlarını geometrik ortalamayla birleştirir.
+            Bu çalışma, değişimi oranlar üzerinden özetlediği ve genel sonuç kategori katkılarıyla uzlaştırılabildiği için Jevons’u birincil yöntem olarak kullanır.
+          </p>
+          <details className="rounded-control border border-border bg-surface-muted px-3 py-2 text-sm">
+            <summary className="min-h-8 cursor-pointer py-1 font-semibold text-accent">Deneysel RMS hangi farkı ölçer?</summary>
+            <p className="py-2 leading-relaxed text-muted">
+              RMS, geçerli fiyat oranlarının kareli ortalamasıdır ve büyük oranlara daha duyarlıdır.
+              Deneysel karşılaştırma olarak yayımlanır. Kategori katkıları, genel Jevons sonucuyla birlikte yorumlanır.
+              Resmî TÜFE’ye yakınlık tek başına bir yöntemin geçerliliğini kanıtlamaz.
+            </p>
+          </details>
+        </section>
+        <section id="sepet" className="space-y-3 p-5 sm:p-7">
+          <h2 className="text-xl font-semibold tracking-tight">{sections[2].title}</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Geçerli kalem değişimleri harcama ağırlıklarıyla birleştirilir. Resmî referans ağırlıkları harcama gruplarına aittir.
+            Yedi haneli kalemlerin payları bu ağırlıklardan dağıtılır. Kapsanan ağırlık, iki ayda da karşılaştırılabilen kısmı gösterir.
+            Normalize katkı ağırlığı, bu kısmın karşılaştırılabilir genel sepet içindeki payıdır.
+          </p>
+          <p className="text-sm leading-relaxed text-muted">
+            Eksik gözlem veya geçersiz eşleşme kapsamı düşürür. Yayınlar kullanılan ağırlık payını açıklar.
+            Yüzde değişim, fiyat hareketinin büyüklüğünü gösterir. Yüzde puan katkı, o hareketin kalemin ağırlığıyla birlikte
+            genel Jevons sonucunu ne kadar etkilediğini gösterir.
+          </p>
+          <Link className="footer-link text-sm" to="/kategoriler">Kategori karşılaştırmasını incele</Link>
+        </section>
+        <section id="endeks" className="space-y-3 p-5 sm:p-7">
+          <h2 className="text-xl font-semibold tracking-tight">{sections[3].title}</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Araştırma endeksi, ilan edilen baz dönemi 100 kabul eder ve politika koşullarını karşılayan aylık bağlantılarla ilerler.
+            Baz dönem ve kapsam ilgili grafikte gösterilir. Ay içi sonuç, yeni fiyatlar ve doğrulamalar geldikçe değişebilir.
+            Geçici seviyeler, kapanmış ve kabul edilmiş seviyelerden ayrı işaretlenir. Doğrulanmamış kurtarmalara dayanan geçici
+            bağlantılar bu sınırlamayı sonraki geçici seviyelere taşır.
+          </p>
+          <p className="text-sm leading-relaxed text-muted">
+            Tam sepet endeksi için baz döneme bağlanan tam kapsamlı hesap gerekir. Yıllık değişim için
+            12 ay önceki karşılaştırılabilir endeks kullanılır. Araştırma endeksi, resmî TÜFE yayınının yerini tutmaz.
+          </p>
+          {env.preliminaryDashboard && <Link className="footer-link text-sm" to="/arastirma">Araştırma yayımlarını incele</Link>}
+        </section>
+        <section id="sinirlar" className="space-y-3 p-5 sm:p-7">
+          <h2 className="text-xl font-semibold tracking-tight">{sections[4].title}</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Kaynakların sıklığı ve ürün kapsamı farklıdır. Gözlem kesimi, hesaplama zamanı ve başarılı veri alımı ayrı olaylardır.
+            Bir aktarımın başarılı olması tüm fiyatların veya kataloğun eksiksiz olduğunu göstermez.
+          </p>
+          <p className="text-sm leading-relaxed text-muted">
+            Etkin Jevons politikası iç değerlendirme kaydı içerir. Bağımsız akademik onay doğrulanmamıştır.
+            Sonuçlar veri kapsamı, sepet ağırlıkları ve ürün eşleştirmeleriyle birlikte değerlendirilmelidir.
+          </p>
+          <Link className="footer-link text-sm" to="/kaynaklar">Veri kaynaklarını incele</Link>
+        </section>
       </div>
     </div>
-  )
+  </article>
 }

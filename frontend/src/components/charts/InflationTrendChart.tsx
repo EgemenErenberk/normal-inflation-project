@@ -16,9 +16,10 @@ interface InflationTrendChartProps {
   metric: TrendMetric
   height?: number
   comparisonStatus?: Record<string, string>
+  showAverage?: boolean
 }
 
-export function InflationTrendChart({ data, metric, height = 340, comparisonStatus }: InflationTrendChartProps) {
+export function InflationTrendChart({ data, metric, height = 340, comparisonStatus, showAverage = true }: InflationTrendChartProps) {
   const isPercent = metric !== 'index'
   const formatValue = (v: number) => (isPercent ? formatPercent(v) : formatNumber(v, 1))
   const values = data.flatMap((point) => point[metric] === null ? [] : [point[metric]])
@@ -76,14 +77,15 @@ export function InflationTrendChart({ data, metric, height = 340, comparisonStat
               )
             }}
           />
-          {average !== null && <ReferenceLine
+          {showAverage && average !== null && <ReferenceLine
             y={average}
             stroke={CHART_COLORS.axis}
             strokeDasharray="4 4"
             label={{ value: `Ort. ${formatValue(average)}`, position: 'insideTopRight', fontSize: 10, fill: CHART_COLORS.axis }}
           />}
           {metric === 'monthly' ? (
-            <Bar dataKey="monthly" name="Aylık" fill={CHART_COLORS.navy} radius={[3, 3, 0, 0]} maxBarSize={28} />
+            <Bar dataKey="monthly" name="Aylık" fill={CHART_COLORS.navy} radius={[3, 3, 0, 0]} maxBarSize={28}
+              minPointSize={(value) => value === 0 ? 2 : 0} isAnimationActive={false} />
           ) : (
             <Line
               type="monotone"

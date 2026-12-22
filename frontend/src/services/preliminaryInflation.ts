@@ -95,13 +95,14 @@ export interface ResearchIndicator extends HeadlineSeriesPoint {
   monthly_pct: number | null
   previous_period: string
   common_items: number | null
+  effective_weight_pct?: number | null
   revision_digest: string | null
   research_weights?: ResearchWeights | null
   provisional_ingestion_recoveries?: ProvisionalIngestionRecovery[] | null
   observation_status: 'closed' | 'open' | 'unknown'
 }
 
-export const getResearchSeries = ({ start, end }: DateRange) =>
+export const getResearchSeries = ({ start, end }: Pick<DateRange, 'start' | 'end'>, onHeaders?: (headers: Headers) => void) =>
   apiGet<{ period: string; primary: ResearchIndicator; alternative: ResearchIndicator }[]>(
-    '/preview/history/research-series', { start, end },
+    '/preview/history/research-series', { start, end }, onHeaders,
   )

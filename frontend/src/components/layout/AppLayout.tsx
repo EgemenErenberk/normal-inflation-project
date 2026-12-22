@@ -7,9 +7,12 @@ import { ErrorState, LoadingState } from '@/components/ui/States'
 import { DemoBadge } from '@/components/ui/Controls'
 
 export function AppLayout() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { meta, metaError, retryMeta, previewHistoryStale, previewPage } = useDateRange()
   const item = findNavItem(pathname)
+  const technical = new URLSearchParams(search).get('gorunum') === 'teknik'
+  const handlesOwnError = item?.to === '/hakkinda' || item?.to === '/kaynaklar' || item?.to === '/fiyatlar'
+    || (previewPage && (item?.to === '/' || !technical && (item?.to === '/kategoriler' || item?.to === '/arastirma')))
 
   useEffect(() => {
     document.title = item ? `${item.label} | Enflasyon Analizi` : 'Sayfa bulunamadı | Enflasyon Analizi'
@@ -30,7 +33,7 @@ export function AppLayout() {
           Güncel geçmiş dosyası okunamadı. Son doğrulanmış sonuçlar gösteriliyor.
         </p>}
         <Suspense fallback={<LoadingState />}>
-          {metaError && item && item.to !== '/hakkinda' && !(previewPage && item.to === '/')
+          {metaError && item && !handlesOwnError
             ? <ErrorState error={metaError} onRetry={retryMeta} />
             : <Outlet />}
         </Suspense>

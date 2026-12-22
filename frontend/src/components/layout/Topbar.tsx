@@ -17,6 +17,9 @@ export function Topbar() {
   const [query, setQuery] = useState('')
   const { preset, setPreset, range, meta, previewPage } = useDateRange()
   const page = findNavItem(location.pathname)
+  const technical = new URLSearchParams(location.search).get('gorunum') === 'teknik'
+  const ownControls = previewPage && (page?.to === '/' || (!technical &&
+    (page?.to === '/kategoriler' || page?.to === '/arastirma')))
   const lastIngestion = previewPage ? meta?.lastSuccessfulIngestion : meta?.lastUpdated
   const periodOptions = DATE_RANGE_PRESETS.filter((p) => !previewPage || p.value !== 'ALL')
     .map((p) => ({ value: p.value, label: p.label, title: PRESET_DESCRIPTIONS[p.value] }))
@@ -57,7 +60,7 @@ export function Topbar() {
         </div>
       </header>
 
-      {page && page.to !== '/hakkinda' && page.to !== '/kesfet' && !(previewPage && page.to === '/') &&
+      {page && page.to !== '/hakkinda' && page.to !== '/kesfet' && page.to !== '/kaynaklar' && !ownControls &&
         <section aria-label="Sayfa ve dönem seçenekleri" className="border-b border-border bg-surface-muted">
         <div className="site-container flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
           <div>

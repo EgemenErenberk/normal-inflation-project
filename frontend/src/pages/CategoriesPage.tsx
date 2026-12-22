@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CategoryInflationPage } from './CategoryInflationPage'
+import { PublicCategoriesPage } from './PublicCategoriesPage'
+import { env } from '@/config/env'
+import { coicopCode, explorerUrl } from '@/services/explorerPresentation'
 import type { CategoryInflation, CoicopCode } from '@/types'
 import { useCategories, useCategory, useSummary, useTrend } from '@/hooks/useInflationData'
 import { useSortable } from '@/hooks/useSortable'
@@ -117,9 +120,20 @@ function CategoryDetailPanel({ code }: { code: string }) {
 export function CategoriesPage() {
   const { code } = useParams()
   const [params] = useSearchParams()
+  const month = params.get('ay') ?? undefined
+  if (env.preliminaryDashboard && code && !VALID_CODES.has(code) && coicopCode.test(code) && code.length > 2) {
+    return <EmptyState title="Bu alt başlığı Keşfet’te inceleyin"
+      action={<Link className="ui-button" to={explorerUrl(code, month)}>Alt başlığı aç</Link>} />
+  }
+  if (env.preliminaryDashboard && params.get('gorunum') !== 'teknik' && (!code || VALID_CODES.has(code))) {
+    return <PublicCategoriesPage code={code} />
+  }
   if (!isUsingMockData && (!code || VALID_CODES.has(code))) {
-    const month = params.get('ay') ?? undefined
-    return <CategoryInflationPage code={code} month={month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />
+    return <>
+      {env.preliminaryDashboard && <Link className="footer-link mb-4 inline-block text-sm"
+        to={`/kategoriler${code ? '/' + code : ''}${month ? '?ay=' + encodeURIComponent(month) : ''}`}>Kategori yayınına dön</Link>}
+      <CategoryInflationPage code={code} month={month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />
+    </>
   }
   return <ExistingCategoriesPage />
 }

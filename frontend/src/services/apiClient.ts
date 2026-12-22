@@ -37,7 +37,7 @@ export async function apiGet<T>(path: string, query?: Record<string, QueryValue>
     throw new ApiError('Veri servisine ulaşılamadı.', 0)
   }
   if (!response.ok) {
-    let detail = response.statusText
+    let detail = response.status >= 500 ? 'Veri servisi şu anda kullanılamıyor.' : 'İstek başarısız oldu.'
     try {
       const body = (await response.json()) as { detail?: string }
       if (body.detail) detail = body.detail

@@ -11,8 +11,8 @@ import { explorerApi, type ExplorerNode } from '@/services/explorerApi'
 import { contributionReasons, explorerUrl, matchesRevision, publicationLabel } from '@/services/explorerPresentation'
 import { ExplorerResults, ExplorerStale, Metric } from './ExplorerResults'
 
-export function ExplorerDetail({ period, digest, code, query, refresh }: {
-  period: string; digest: string | null; code: string; query: string; refresh: () => void
+export function ExplorerDetail({ period, digest, code, query, refresh, division = false }: {
+  period: string; digest: string | null; code: string; query: string; refresh: () => void; division?: boolean
 }) {
   const detail = useSWR(['explorer-node', period, digest, code], () => explorerApi.node(period, code),
     { shouldRetryOnError: (error: unknown) => !(error instanceof ApiError && error.status === 404) })
@@ -31,8 +31,8 @@ export function ExplorerDetail({ period, digest, code, query, refresh }: {
     <ExplorerStale stale={detail.data.stale} />
     <nav aria-label="COICOP konumu">
       <ol className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted">
-        <li><Link className="footer-link" to={explorerUrl(undefined, period, query)}>
-          {query ? 'Arama sonuçları' : 'Ana kategoriler'}
+        <li><Link className="footer-link" to={division ? `/kategoriler?ay=${period}` : explorerUrl(undefined, period, query)}>
+          {division ? 'Kategori analizi' : query ? 'Arama sonuçları' : 'Ana kategoriler'}
         </Link></li>
         {node.breadcrumbs.map((step) => <li key={step.code} className="min-w-0 break-words">
           <span className="mr-2" aria-hidden="true">/</span>
@@ -80,8 +80,18 @@ export function ExplorerDetail({ period, digest, code, query, refresh }: {
     </section>
     {node.has_children && children.length > 0 && <section className="space-y-3">
       <h3 className="text-xl font-semibold tracking-tight">Alt başlıklar</h3>
-      <ExplorerResults key={`${code}:${period}`} rows={children} period={period} query={query}
-        scope={`${node.name_tr} · doğrudan alt başlıklar`} stale={detail.data.stale} />
+      {division ? <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
+        {children.map((child) => <li key={child.code}>
+          <Link className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm hover:bg-surface-muted"
+            to={explorerUrl(child.code, period)}>
+            <span className="min-w-0 font-medium text-accent">{child.name_tr}</span>
+            <span className="num text-muted">{formatSignedPercent(child.monthly_inflation_pct)}
+              {child.rate_basis === 'published_category_items' && ' · Kategori sepeti'}
+            </span>
+          </Link>
+        </li>)}
+      </ul> : <ExplorerResults key={`${code}:${period}`} rows={children} period={period} query={query}
+        scope={`${node.name_tr} · doğrudan alt başlıklar`} stale={detail.data.stale} />}
     </section>}
     <ExplorerHistory key={`${code}:${period}`} node={node} refresh={refresh} />
   </div>

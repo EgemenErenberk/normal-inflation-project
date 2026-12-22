@@ -78,7 +78,7 @@ function Comparisons({ categories }: { categories: CategorySummary[] }) {
         </label>
       } />
       {metric === 'contribution_pp' && method === 'root_mean_square' &&
-        <p className="px-4 text-xs text-muted">Katkılar, Genel Bakış’taki kareli ortalama hesabına aittir.</p>}
+        <p className="px-4 text-xs text-muted">Bu teknik görünümde katkılar deneysel RMS hesabına aittir.</p>}
       {rows.some((r) => r.value != null) ? (
         <div className="h-[440px] p-3">
           <ResponsiveContainer width="100%" height="100%">
@@ -135,7 +135,10 @@ function History({ categories, detail = false }: { categories: CategorySummary[]
           <span>{c.category_code} · {c.category_name}</span>
         </label>)}
       </fieldset>}
-      {metric === 'price_index' && <p className="px-4 text-xs text-muted">Şubat 2026 = 100. Seri, tamamlanan aylardaki geçerli ortak kategori sepeti bağlantılarıyla ilerler.</p>}
+      {metric === 'price_index' && <p className="px-4 text-xs text-muted">
+        {detail && categories[0]?.base_period && <>Baz dönem {formatPeriod(categories[0].base_period, 'long')} = 100. </>}
+        Seri, tamamlanan aylardaki geçerli ortak kategori sepeti bağlantılarıyla ilerler.
+      </p>}
       {hasValues ? <div className="h-72 px-2 py-4">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chart} margin={{ right: 18 }}>
@@ -155,7 +158,7 @@ function History({ categories, detail = false }: { categories: CategorySummary[]
           </LineChart>
         </ResponsiveContainer>
       </div> : <EmptyState title="Karşılaştırılabilir seri yok"
-        description={metric === 'price_index' ? 'Şubat 2026 bazına bağlı kesintisiz kategori endeksi bulunmuyor.' : 'Bu seçime ait doğrulanmış gözlem bulunmuyor.'} />}
+        description={metric === 'price_index' ? 'Yayımlanan baz döneme bağlı kesintisiz kategori endeksi bulunmuyor.' : 'Bu seçime ait doğrulanmış gözlem bulunmuyor.'} />}
     </Card>
   )
 }
@@ -258,7 +261,7 @@ function CategoryWindow({ code, range, initialMonth }: { code?: string; range: D
         </select>
       </label>
       {code ? <>
-        {previewPage && <PeriodInflation range={range} series={code} />}
+        {previewPage && <PeriodInflation range={{ ...range, end: selected }} series={code} />}
         <CategoryDetails code={code} range={range} month={selected} />
       </> : <>
         <label className="flex flex-wrap items-center gap-2 text-sm text-muted">Kartları sırala

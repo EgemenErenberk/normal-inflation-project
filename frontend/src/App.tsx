@@ -13,8 +13,7 @@ const SourcesPage = lazy(() => import('@/pages/SourcesPage').then((module) => ({
 const AboutPage = lazy(() => import('@/pages/AboutPage').then((module) => ({ default: module.AboutPage })))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((module) => ({ default: module.DashboardPage })))
 const ExplorerPage = lazy(() => import('@/pages/ExplorerPage').then((module) => ({ default: module.ExplorerPage })))
-const PreliminaryDashboard = lazy(() => import('@/components/dashboard/PreliminaryDashboard')
-  .then((module) => ({ default: module.PreliminaryDashboard })))
+const ResearchPage = lazy(() => import('@/pages/ResearchPage').then((module) => ({ default: module.ResearchPage })))
 
 export default function App() {
   return (
@@ -25,7 +24,7 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route index element={env.preliminaryDashboard ? <PublicHomepage /> : <DashboardPage />} />
               {env.preliminaryDashboard && <Route path="kesfet/:code?" element={<ExplorerPage />} />}
-              {env.preliminaryDashboard && <Route path="arastirma" element={<PreliminaryDashboard />} />}
+              {env.preliminaryDashboard && <Route path="arastirma" element={<ResearchPage />} />}
               <Route path="kategoriler" element={<CategoriesPage />} />
               <Route path="kategoriler/:code" element={<CategoriesPage />} />
               <Route path="fiyatlar" element={<PricesPage />} />

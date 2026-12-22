@@ -25,7 +25,7 @@ export function ResearchIndexPanel({ range, month = range.end }: { range: DateRa
     <div className="grid gap-3 md:grid-cols-2">
       {error ? <Card><ErrorState error={error} onRetry={() => void mutate()} /></Card>
         : !data ? <Skeleton className="h-24" /> : <HeadlineIndex month={month} data={selected} methodLabel={methodLabel} />}
-      <PeriodInflation range={range} method={method} />
+      <PeriodInflation range={{ ...range, end: month }} method={method} />
     </div>
     <Card>
       <CardHeader title="Öncü araştırma endeksi gelişimi"

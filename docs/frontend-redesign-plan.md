@@ -21,9 +21,9 @@ Phase 1 establishes the shared visual system and application shell on top of the
 | Current | Target | Phase |
 | --- | --- | --- |
 | `/` | Ana Sayfa, keeping the existing URL and using Jevons as the single public headline | 2 |
-| `/kategoriler`, `/kategoriler/:code` | Kategoriler, keeping division detail and linking deeper codes into the Explorer | 4 |
+| `/kategoriler`, `/kategoriler/:code` | Published division comparison and details, with deeper links into the Explorer | 4 |
 | `/kesfet`, `/kesfet/:code` | Enflasyonu Keşfet, with publication month and search in the URL | 3 |
-| Research features on `/` | `/arastirma` now hosts the existing research dashboard in research mode. The page redesign and expanded revision views remain Phase 4 work. | 2, 4 |
+| `/arastirma` | Jevons research workspace with publication metadata, contribution rankings and experimental RMS under disclosure | 4 |
 | `/hakkinda` | Metodoloji ve Hakkımızda on the same URL | 4 |
 | `/fiyatlar`, `/kaynaklar` | Existing product lookup and source monitor with the same URLs and query parameters | Preserved |
 
@@ -42,6 +42,16 @@ The headline and chart use `/preview/history/research-series`, with the date con
 `/kesfet?ay=YYYY-MM&q=...` opens divisions or a debounced search and `/kesfet/:code?ay=YYYY-MM` opens a shareable node. The root response, immediate children and search results use the same scoped sorting and CSV controls. History requests load on the detail route with 6, 12, 24 or 36 months. The history chart preserves missing rates and the accessible history list also shows contribution in percentage points.
 
 SWR keys include publication month, observed revision digest and the relevant query, code, level or history bounds. Explorer reads the existing history revisions endpoint to identify the selected digest and verifies that the displayed node, child, search and ranking rows match. History arrives as one response and must match the selected month digest. Last-good reads carry a stale notice. Rankings are fetched at one chosen level, five results per direction. Search requests 30 results within the API cap of 100. CSV exports include only the visible rows, mark their scope, keep numeric precision, escape formula-like text, and use UTF-8 BOM, semicolon delimiters and decimal commas. Import the COICOP code column as text in Excel to retain leading zeros.
+
+## Phase 4 public pages
+
+- Categories use the same COICOP publication rows as the Explorer. The overview sorts the 13 divisions by the selected rate, contribution or coverage measure, with a shared zero baseline and written row values. Division details use one node response and one history response. Links to children preserve `?ay=` and use Explorer routes.
+- Research keeps the Jevons headline, monthly history and index ahead of the experimental RMS comparison. It checks the selected revision in the research series and rankings, exposes the stored observation cutoff and calculation time, and takes the ingestion timestamp separately from market metadata. Publication evidence and prior revisions are disclosed on demand.
+- The separate `?gorunum=teknik` views preserve legacy category diagnostics, longer windows and previously available research controls. The primary category and research pages keep Jevons contributions distinct from legacy RMS results.
+- Prices retain the search, retailer and category filters, date presets, recorded units and history chart. The existing price API exposes no independent ingestion-source filter. Sources retain the source and status filters, expandable groups and sortable tables. The source records expose successful transfer metadata and lack per-source first and last observation dates.
+- Methodology presents the measurement, weights, coverage, contribution and index in plain language. The recorded policy describes internal review. The page makes no claim of independently verified approval or institutional endorsement.
+
+Release-readiness checks should cover price and source success states with captured responses from the real API, keyboard traversal and chart alternatives, narrow and zoomed layouts, revision changes and last-good states, and real-mode asset and API compatibility. The localhost snapshots validate the published inflation pages separately from market-data success flows.
 
 ## Design and reuse
 

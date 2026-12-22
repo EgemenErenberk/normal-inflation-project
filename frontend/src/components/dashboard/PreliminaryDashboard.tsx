@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import useSWR from 'swr'
+import { useSearchParams } from 'react-router-dom'
 import { useDateRange } from '@/context/DateRangeContext'
 import { formatDate, formatDateTime, formatNumber, formatPercent, formatPeriod, formatSignedPercent } from '@/lib/format'
 import { getPreliminaryInflation, getPreviewHistoryMeta } from '@/services/preliminaryInflation'
@@ -13,13 +14,15 @@ import { ResearchIndexPanel } from './ResearchIndexPanel'
 
 export function PreliminaryDashboard() {
   const { range, previewUnavailable } = useDateRange()
+  const [params] = useSearchParams()
+  const month = params.get('ay') ?? undefined
   if (previewUnavailable) return <Card className="p-5">Henüz doğrulanmış öncü hesaplama çıktısı yok.</Card>
   if (!range) return <Skeleton className="h-40" />
-  return <PreviewComparisons key={`${range.start}:${range.end}`} range={range} />
+  return <PreviewComparisons key={`${range.start}:${range.end}:${month}`} range={range} initialMonth={month} />
 }
 
-function PreviewComparisons({ range }: { range: DateRange }) {
-  const [month, setMonth] = useState<string>()
+function PreviewComparisons({ range, initialMonth }: { range: DateRange; initialMonth?: string }) {
+  const [month, setMonth] = useState(initialMonth)
   const [showRmsHistory, setShowRmsHistory] = useState(false)
   const { meta } = useDateRange()
   const { data: history } = useSWR('preview-history-meta', getPreviewHistoryMeta)
@@ -82,7 +85,7 @@ function PreviewComparisons({ range }: { range: DateRange }) {
     <dl className="grid gap-x-5 gap-y-2 rounded-lg bg-surface-muted px-4 py-3 text-xs sm:grid-cols-3">
       {[
         ['Son veri alımı', meta?.lastSuccessfulIngestion ? formatDateTime(meta.lastSuccessfulIngestion) : '—'],
-        ['Son başarılı hesaplama', latest?.calculated_at ? formatDateTime(latest.calculated_at) : '—'],
+        ['Seçili yayının hesaplama zamanı', current.calculated_at ? formatDateTime(current.calculated_at) : '—'],
         [`Veri kesimi · ${formatPeriod(current.current, 'long')}`,
           current.observation_cutoff ? formatDate(current.observation_cutoff) : '—'],
       ].map(([label, value]) => <div key={label}>
