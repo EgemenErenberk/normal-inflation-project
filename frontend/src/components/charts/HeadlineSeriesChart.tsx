@@ -14,7 +14,7 @@ export function HeadlineSeriesChart({ points, methodLabel }: { points: HeadlineS
     ]} />
     <div className="h-64 w-full sm:h-72">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 12, right: 12, bottom: 6, left: 0 }}>
+        <LineChart data={data} margin={{ top: 12, right: 30, bottom: 6, left: 0 }}>
           <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} />
           <XAxis dataKey="period" tickFormatter={(month: string) => formatPeriod(month)}
             tick={axisTickStyle} minTickGap={24} tickMargin={8} />

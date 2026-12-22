@@ -23,11 +23,19 @@ Phase 1 establishes the shared visual system and application shell on top of the
 | `/` | Ana Sayfa, keeping the existing URL and using Jevons as the single public headline | 2 |
 | `/kategoriler`, `/kategoriler/:code` | Kategoriler, keeping division detail and linking deeper codes into the Explorer | 4 |
 | No dedicated route | `/kesfet` and `/kesfet/:code` for the full hierarchy | 3 |
-| Research features on `/` | `/arastirma` for the research index, method comparison, coverage and revisions | 4 |
+| Research features on `/` | `/arastirma` now hosts the existing research dashboard in research mode. The page redesign and expanded revision views remain Phase 4 work. | 2, 4 |
 | `/hakkinda` | Metodoloji ve Hakkımızda on the same URL | 4 |
 | `/fiyatlar`, `/kaynaklar` | Existing product lookup and source monitor with the same URLs and query parameters | Preserved |
 
 The header exposes existing routes only. The planned routes enter navigation after their content and direct-loading behavior work. The existing preview category endpoint accepts divisions. Deeper subgroup links on the legacy category page inherit that limitation until the Explorer route can receive them.
+
+## Phase 2 homepage
+
+The research-mode homepage shows the latest published Jevons rate, the comparison period and observation cutoff, the primary index chart, six divisions and positive and negative headline contributors. The period control changes the chart range. The selected headline remains the latest available Jevons publication. The chart also offers a table of monthly levels with explicit unavailable periods.
+
+The headline and chart use `/preview/history/research-series`, with the date context reading `/preview/history/meta` and `/preview/meta`. The six featured divisions come from a single `/preview/coicop` request for the headline month. Movers use the same month's `/preview/coicop/contributions?level=7&limit=3`. The homepage matches both period and revision digest before showing corresponding COICOP rows. The service ranks contributions in percentage points. A global ranking by rate still requires an API contract or a separately scoped export.
+
+`/arastirma` retains the detailed coverage, experimental RMS comparison, period changes, calculation and ingestion timestamps, and comparison-month selector. The homepage discovery link leads to existing price observations at `/fiyatlar`. Item inflation discovery and deeper hierarchy navigation remain Phase 3 work. The earlier dashboard remains available for non-research configurations.
 
 ## Design and reuse
 

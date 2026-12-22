@@ -57,7 +57,7 @@ export function Topbar() {
         </div>
       </header>
 
-      {page && page.to !== '/hakkinda' && <section aria-label="Sayfa ve dönem seçenekleri" className="border-b border-border bg-surface-muted">
+      {page && page.to !== '/hakkinda' && !(previewPage && page.to === '/') && <section aria-label="Sayfa ve dönem seçenekleri" className="border-b border-border bg-surface-muted">
         <div className="site-container flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-navy">

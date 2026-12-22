@@ -8,7 +8,7 @@ import { DemoBadge } from '@/components/ui/Controls'
 
 export function AppLayout() {
   const { pathname } = useLocation()
-  const { meta, metaError, retryMeta, previewHistoryStale } = useDateRange()
+  const { meta, metaError, retryMeta, previewHistoryStale, previewPage } = useDateRange()
   const item = findNavItem(pathname)
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export function AppLayout() {
           Güncel geçmiş dosyası okunamadı. Son doğrulanmış sonuçlar gösteriliyor.
         </p>}
         <Suspense fallback={<LoadingState />}>
-          {metaError && item && item.to !== '/hakkinda'
+          {metaError && item && item.to !== '/hakkinda' && !(previewPage && item.to === '/')
             ? <ErrorState error={metaError} onRetry={retryMeta} />
             : <Outlet />}
         </Suspense>

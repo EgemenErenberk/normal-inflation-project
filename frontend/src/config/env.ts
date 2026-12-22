@@ -13,4 +13,4 @@ export const env = {
 } as const
 
 export const isPreliminaryPage = (path: string) => env.preliminaryDashboard
-  && (path === '/' || path === '/kategoriler' || path.startsWith('/kategoriler/'))
+  && (path === '/' || path === '/arastirma' || path === '/kategoriler' || path.startsWith('/kategoriler/'))

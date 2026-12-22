@@ -93,6 +93,11 @@ export interface ResearchIndicator extends HeadlineSeriesPoint {
   method: ResearchMethod
   role: 'primary' | 'alternative'
   monthly_pct: number | null
+  previous_period: string
+  common_items: number | null
+  revision_digest: string | null
+  research_weights?: ResearchWeights | null
+  provisional_ingestion_recoveries?: ProvisionalIngestionRecovery[] | null
   observation_status: 'closed' | 'open' | 'unknown'
 }
 
